@@ -5,7 +5,10 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM nginx:1.27-alpine
+# nginx 1.27 n'est plus maintenue (CVE critiques OpenSSL/brotli) et l'image 1.28 officielle garde des CVE
+# critiques nginx : 1.29 + apk upgrade.
+FROM nginx:1.29-alpine
+RUN apk upgrade --no-cache
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 # Au démarrage : résolveur DNS et suffixe de recherche lus dans /etc/resolv.conf

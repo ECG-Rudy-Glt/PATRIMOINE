@@ -17,3 +17,32 @@ jobs:
         run: |
           ./scripts/setup.sh
           docker compose config -q
+
+  # Images construites par docker compose, scannées par Trivy : échec sur une CVE CRITICAL corrigeable,
+  # HIGH listées. Trivy tourne depuis son image épinglée par digest (pas l'action GitHub, dont les tags
+  # ont été détournés en 2026). Les images tierces (postgres, grafana) ne sont pas construites ici.
+  images:
+    name: Images (build et scan Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configuration de test
+        run: ./scripts/setup.sh --yes
+      - name: Build
+        run: docker compose build
+      - name: Scan Trivy
+        env:
+          TRIVY_IMAGE: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+        run: |
+          fail=0
+          for img in $(docker compose config --images | sort -u); do
+            docker image inspect "$img" >/dev/null 2>&1 || continue
+            echo "::group::$img"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image -q \
+              --scanners vuln --ignore-unfixed --severity HIGH "$img"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image -q \
+              --scanners vuln --ignore-unfixed --severity CRITICAL --exit-code 1 "$img" || fail=1
+            echo "::endgroup::"
+          done
+          exit $fail
+
