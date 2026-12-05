@@ -2,12 +2,16 @@ import { useState } from "react";
 import { api, FiscalEnvelope, FiscalSummary, TaxProfile } from "../api";
 import { useFetch } from "../useFetch";
 import { usePerson } from "../person";
-import { ACCOUNT_TYPES, date, money0, num as fnum, pretty } from "../format";
+import { ACCOUNT_TYPES, date, money0, moneyTx, num as fnum, pct, pretty } from "../format";
 import Progress from "../components/Progress";
 import { ErrorState, LoadingState } from "../components/ui";
 import Status from "../components/Status";
 
-const KINDS: Record<string, string> = { livret_a: "Livret A", ldds: "LDDS", lep: "LEP", autre: "Autre livret" };
+const KINDS: Record<string, string> = {
+  livret_a: "Livret A", ldds: "LDDS", lep: "LEP", livret_jeune: "Livret Jeune", pel: "PEL", cel: "CEL", autre: "Livret bancaire",
+};
+// Natures dont le taux dépend de la banque ou du contrat : taux saisi sur le compte
+const OWN_RATE = new Set(["livret_jeune", "pel", "autre"]);
 const PER_SOURCE: Record<string, string> = {
   avis: "lu sur l'avis d'imposition", estimation: "estimé : 10 % des revenus d'activité, bornes PASS",
   plancher: "plancher (revenus non renseignés)",
@@ -52,6 +56,7 @@ export default function Fiscal() {
       {s && s.rules_year && (
         <>
           <Livrets s={s} onChange={refresh} />
+          <Interets s={s} />
           <div className="grid two my-16">
             <Lep s={s} />
             <Per s={s} />
@@ -85,6 +90,7 @@ export default function Fiscal() {
 function Livrets({ s, onChange }: { s: FiscalSummary; onChange: () => void }) {
   const unclassified = s.livrets.accounts.filter((a) => !a.savings_kind);
   const setKind = async (id: number, kind: string) => { await api.setFiscalAccount(id, { savings_kind: kind || null }); onChange(); };
+  const setRate = async (id: number, v: string) => { await api.setFiscalAccount(id, { interest_rate: num(v) }); onChange(); };
   return (
     <div className="card">
       <h2>Livrets réglementés <span className="sub">place restante sous les plafonds de versement</span></h2>
@@ -123,14 +129,69 @@ function Livrets({ s, onChange }: { s: FiscalSummary; onChange: () => void }) {
           {s.livrets.accounts.map((a) => (
             <div className="line" key={a.id}>
               <span>{pretty(a.name)} <span className="acct-meta">{a.institution ?? ""} · {money0(a.balance)}</span></span>
-              <select value={a.savings_kind ?? ""} aria-label={`Nature de ${a.name}`} onChange={(e) => setKind(a.id, e.target.value)}>
-                <option value="">À préciser</option>
-                {Object.entries(KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
+              <span className="line gap-6">
+                {a.savings_kind && OWN_RATE.has(a.savings_kind) && (
+                  <input className="w-70" inputMode="decimal" placeholder="taux %" aria-label={`Taux annuel de ${a.name} (%)`}
+                         defaultValue={a.interest_rate ?? ""} key={`${a.id}-${a.interest_rate}`}
+                         onBlur={(e) => e.target.value !== String(a.interest_rate ?? "") && setRate(a.id, e.target.value)} />
+                )}
+                <select value={a.savings_kind ?? ""} aria-label={`Nature de ${a.name}`} onChange={(e) => setKind(a.id, e.target.value)}>
+                  <option value="">À préciser</option>
+                  {Object.entries(KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </select>
+              </span>
             </div>
           ))}
         </div>
       </details>
+    </div>
+  );
+}
+
+const RATE_SOURCE: Record<string, string> = {
+  "réglementé": "taux réglementé", "minimum légal": "minimum légal (taux du Livret A) — saisir le taux de la banque s'il est plus haut",
+  compte: "taux saisi",
+};
+
+function Interets({ s }: { s: FiscalSummary }) {
+  const i = s.livrets.interest;
+  if (!i.items.length) return null;
+  const estimated = i.items.some((r) => r.backfilled || r.projected);
+  return (
+    <div className="card mt-16">
+      <h2>Intérêts {i.year} <span className="sub">règle de la quinzaine, versés le 31 décembre</span></h2>
+      <div className="facts mb-14">
+        <div className="fact"><div className="kpi-label">Estimés sur l'année</div><b>{moneyTx(i.gross)}</b>
+          <div className="acct-meta">{moneyTx(i.net)} après impôt</div></div>
+        <div className="fact"><div className="kpi-label">Déjà acquis</div><b>{moneyTx(i.earned)}</b>
+          <div className="acct-meta">quinzaines terminées</div></div>
+      </div>
+      <div className="table-wrap"><table>
+        <thead><tr><th>Livret</th><th>Nature</th><th className="num">Taux actuel</th><th className="num">Acquis</th>
+          <th className="num">Estimé {i.year}</th><th className="num">Net</th></tr></thead>
+        <tbody>
+          {i.items.map((r) => (
+            <tr key={r.account_id}>
+              <td>{pretty(r.name)} <span className="acct-meta">{r.institution ?? ""}</span></td>
+              <td>{r.label}</td>
+              <td className="num" title={r.rate_source ? RATE_SOURCE[r.rate_source] : undefined}>
+                {r.rate != null ? pct(r.rate, 2) : <Status level="warning">À saisir</Status>}
+                {r.rate_source === "minimum légal" && <span className="acct-meta"> min.</span>}
+              </td>
+              <td className="num">{moneyTx(r.earned)}</td>
+              <td className="num"><b>{moneyTx(r.gross)}</b></td>
+              <td className="num">{r.taxed && r.net != null ? <span title={`PFU ${pct(i.pfu, 1)}`}>{moneyTx(r.net)}</span> : moneyTx(r.net)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+      {estimated && (
+        <div className="explain mt-10">
+          Estimation : le solde est supposé constant avant le premier relevé et jusqu'au 31 décembre. Une quinzaine rapporte sur
+          son plus bas solde (un versement compte à partir de la quinzaine suivante, un retrait dès le début de la sienne).
+          Livret A, LDDS, LEP et Livret Jeune sont nets d'impôt ; PEL, CEL et livrets bancaires subissent le PFU.
+        </div>
+      )}
     </div>
   );
 }

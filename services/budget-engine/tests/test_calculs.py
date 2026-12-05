@@ -60,7 +60,7 @@ class FiscalTest(unittest.TestCase):
 
     def test_nature_du_livret_d_apres_le_nom(self):
         for nom, kind in (("LEP Sam", "lep"), ("LDDS Sam", "ldds"), ("Livret bleu Sam", "livret_a"), ("Livret A Alex", "livret_a"),
-                          ("Livret jeune Alex", None), ("Épargne populaire", "lep")):
+                          ("Livret jeune Alex", "livret_jeune"), ("Livret Ecureuil", None), ("Épargne populaire", "lep")):
             self.assertEqual(be.infer_savings_kind(nom), kind, nom)
 
 
@@ -69,6 +69,67 @@ class ContratsEvitablesTest(unittest.TestCase):
         codes = [c for _, _, cats in be.AVOID_GROUPS for c in cats]
         self.assertEqual(len(codes), len(set(codes)))
         self.assertIn("telecom", codes)
+
+
+class QuinzaineTest(unittest.TestCase):
+    """Intérêts des livrets, règle de la quinzaine."""
+    D = Decimal
+
+    def test_24_quinzaines(self):
+        q = be.quinzaines(2026)
+        self.assertEqual(len(q), 24)
+        self.assertEqual(q[3], (date(2026, 2, 16), date(2026, 2, 28)))
+        self.assertEqual(q[-1], (date(2026, 12, 16), date(2026, 12, 31)))
+
+    def test_solde_constant_taux_fixe(self):
+        r = be.quinzaine_interest([(date(2025, 12, 31), self.D("10000"))], 2026, lambda d: self.D("1.5"), date(2027, 1, 1))
+        self.assertEqual(r["gross"], self.D("150.00"))
+        self.assertEqual(r["earned"], self.D("150.00"))
+        self.assertFalse(r["backfilled"])
+        self.assertFalse(r["projected"])
+
+    def test_versement_compte_a_la_quinzaine_suivante(self):
+        # 0 € puis 2 400 € versés le 10/01 : rien sur la 1re quinzaine, 23 quinzaines à 2 400 € x 1,2 % / 24
+        pts = [(date(2025, 12, 31), self.D("0")), (date(2026, 1, 10), self.D("2400"))]
+        r = be.quinzaine_interest(pts, 2026, lambda d: self.D("1.2"), date(2027, 1, 1))
+        self.assertEqual(r["gross"], self.D("27.60"))
+
+    def test_retrait_compte_des_le_debut_de_sa_quinzaine(self):
+        # 2 400 € puis retrait à 0 le 20/12 : la 2e quinzaine de décembre ne rapporte plus rien
+        pts = [(date(2025, 12, 31), self.D("2400")), (date(2026, 12, 20), self.D("0"))]
+        r = be.quinzaine_interest(pts, 2026, lambda d: self.D("1.2"), date(2027, 1, 1))
+        self.assertEqual(r["gross"], self.D("27.60"))
+
+    def test_changement_de_taux_au_1er_aout(self):
+        rate_on = be.rate_lookup([
+            {"kind": "livret_a", "valid_from": date(2026, 2, 1), "rate": self.D("1.5")},
+            {"kind": "livret_a", "valid_from": date(2025, 8, 1), "rate": self.D("1.7")},
+            {"kind": "livret_a", "valid_from": date(2026, 8, 1), "rate": self.D("1.7")},
+        ])
+        self.assertEqual(rate_on("livret_a", date(2026, 1, 16)), self.D("1.7"))
+        self.assertEqual(rate_on("livret_a", date(2026, 7, 16)), self.D("1.5"))
+        self.assertIsNone(rate_on("lep", date(2026, 1, 1)))
+        # 12 000 € toute l'année : 2 quinzaines à 1,7 %, 12 à 1,5 %, 10 à 1,7 % → 12 000 x (2x1,7 + 12x1,5 + 10x1,7) / 2 400
+        r = be.quinzaine_interest([(date(2025, 12, 1), self.D("12000"))], 2026,
+                                  lambda d: rate_on("livret_a", d), date(2027, 1, 1))
+        self.assertEqual(r["gross"], self.D("192.00"))
+
+    def test_part_acquise_et_estimation(self):
+        r = be.quinzaine_interest([(date(2026, 10, 5), self.D("2400"))], 2026, lambda d: self.D("1.2"), date(2026, 7, 1))
+        self.assertEqual(r["earned"], self.D("14.40"))   # 12 quinzaines terminées au 1er juillet
+        self.assertTrue(r["backfilled"])
+        self.assertTrue(r["projected"])
+        self.assertIsNone(be.quinzaine_interest([], 2026, lambda d: self.D("1"), date(2026, 7, 1)))
+
+    def test_solde_negatif_ne_rapporte_rien(self):
+        r = be.quinzaine_interest([(date(2025, 1, 1), self.D("-50"))], 2026, lambda d: self.D("3"), date(2027, 1, 1))
+        self.assertEqual(r["gross"], self.D("0.00"))
+
+    def test_natures_livret_jeune_pel_cel(self):
+        self.assertEqual(be.infer_savings_kind("Livret jeune Alex"), "livret_jeune")
+        self.assertEqual(be.infer_savings_kind("PEL Sam"), "pel")
+        self.assertEqual(be.infer_savings_kind("Compte épargne logement"), "cel")
+        self.assertEqual(be.infer_savings_kind("Livret bleu Sam"), "livret_a")
 
 
 if __name__ == "__main__":

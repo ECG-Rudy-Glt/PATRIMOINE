@@ -160,7 +160,10 @@ export type FiscalEnvelope = { id: number; name: string; institution: string | n
   holders: string | null; years: number | null; threshold_years: number | null; threshold_date: string | null;
   reached: boolean | null; days_left: number | null };
 export type FiscalLivret = { id: number; name: string; institution: string | null; savings_kind: string | null;
-  opened_on: string | null; balance: number | null; day: string | null; holder_ids: number[] };
+  interest_rate: number | null; opened_on: string | null; balance: number | null; day: string | null; holder_ids: number[] };
+export type LivretInterest = { account_id: number; name: string; institution: string | null; kind: string | null; label: string;
+  rate: number | null; rate_source: "compte" | "réglementé" | "minimum légal" | null; taxed: boolean;
+  gross: number | null; net: number | null; earned: number | null; backfilled: boolean | null; projected: boolean | null };
 export type RegulatedRow = { kind: string; label: string; person_id: number; name: string; ceiling: number; held: boolean;
   accounts: number[]; balance: number | null; remaining: number | null; can_open: boolean | null };
 export type FiscalSummary = {
@@ -168,7 +171,8 @@ export type FiscalSummary = {
   lep: LepRow[]; per: { pass: number; floor: number; cap: number; items: PerRow[] }; envelopes: FiscalEnvelope[];
   av_allowance: { basis: "couple" | "seul" | null; value: number | null };
   livrets: { accounts: FiscalLivret[]; items: RegulatedRow[];
-    totals: { kind: string; label: string; ceiling: number; held: number; remaining_held: number; openable: number }[] };
+    totals: { kind: string; label: string; ceiling: number; held: number; remaining_held: number; openable: number }[];
+    interest: { year: number; items: LivretInterest[]; pfu: number | null; gross: number; net: number; earned: number } };
   warnings: string[];
 };
 
@@ -311,7 +315,7 @@ export const api = {
   fiscalProfile: () => get<TaxProfile>("/budget/fiscal/profile"),
   saveFiscalProfile: (p: TaxProfile) => send<TaxProfile>("PUT", "/budget/fiscal/profile", p),
   fiscalRules: () => get<{ year: number | null; items: TaxRule[] }>("/budget/fiscal/rules"),
-  setFiscalAccount: (id: number, body: { opened_on?: string | null; savings_kind?: string | null }) =>
+  setFiscalAccount: (id: number, body: { opened_on?: string | null; savings_kind?: string | null; interest_rate?: number | null }) =>
     send("PUT", `/budget/fiscal/accounts/${id}`, body),
   transactions: (p: Record<string, string | number | undefined>) => {
     const qs = new URLSearchParams();

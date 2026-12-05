@@ -2,7 +2,7 @@
 Tous les chiffres sont calculés en SQL (fonctions categorize / budget_monthly, migrations 004-005)."""
 import os
 import re
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from fastapi import FastAPI, HTTPException
@@ -1014,15 +1014,98 @@ _KIND_LDDS = re.compile(r"\bLDDS?\b|D[EÉé]VELOPPEMENT DURABLE|DEV\.? DURABLE",
 _KIND_LA = re.compile(r"LIVRET A\b|LIVRET BLEU", re.I)     # Livret Bleu = Livret A d'une banque mutualiste
 
 
+_KIND_JEUNE = re.compile(r"LIVRET\s+JEUNE", re.I)
+_KIND_PEL = re.compile(r"\bPEL\b|PLAN [EÉé]PARGNE LOGEMENT", re.I)
+_KIND_CEL = re.compile(r"\bCEL\b|COMPTE [EÉé]PARGNE LOGEMENT", re.I)
+
+# Toutes les natures de livret (migration 039) ; SAVINGS_KINDS ne garde que celles suivies sous plafond « ouvrable ».
+LIVRET_KINDS = {**SAVINGS_KINDS, "livret_jeune": "Livret Jeune", "pel": "PEL", "cel": "CEL", "autre": "Livret bancaire"}
+TAX_FREE_KINDS = {"livret_a", "ldds", "lep", "livret_jeune"}   # intérêts nets d'impôt ; les autres : PFU
+
+
 def infer_savings_kind(name: str) -> str | None:
-    """Nature d'un livret d'après son nom (même règle que la migration 015, pour les comptes créés depuis)."""
+    """Nature d'un livret d'après son nom (mêmes règles que les migrations 015 et 039, pour les comptes créés depuis)."""
     if _KIND_LEP.search(name):
         return "lep"
     if _KIND_LDDS.search(name):
         return "ldds"
     if _KIND_LA.search(name):
         return "livret_a"
+    if _KIND_JEUNE.search(name):
+        return "livret_jeune"
+    if _KIND_PEL.search(name):
+        return "pel"
+    if _KIND_CEL.search(name):
+        return "cel"
     return None
+
+
+def quinzaines(year: int) -> list[tuple[date, date]]:
+    """Les 24 quinzaines de l'année : du 1er au 15 et du 16 à la fin du mois."""
+    out = []
+    for m in range(1, 13):
+        end = (date(year + (m == 12), m % 12 + 1, 1) - timedelta(days=1))
+        out += [(date(year, m, 1), date(year, m, 15)), (date(year, m, 16), end)]
+    return out
+
+
+def quinzaine_interest(points: list[tuple[date, Decimal]], year: int, rate_on, today: date) -> dict | None:
+    """Intérêts d'un livret sur l'année, règle de la quinzaine.
+
+    points : soldes relevés (jour, solde), dans n'importe quel ordre ; le solde est supposé constant entre deux relevés,
+    avant le premier (rétropolé) et après le dernier (projection). Une quinzaine rapporte sur le plus bas solde qu'elle
+    a connu : un versement compte à partir de la quinzaine suivante, un retrait dès le début de sa quinzaine.
+    rate_on(jour) : taux annuel en % applicable au début de la quinzaine (None : inconnu).
+    Retourne None sans relevé ; sinon brut de l'année, part acquise (quinzaines terminées) et ce qui est estimé.
+    """
+    pts = sorted(points)
+    if not pts:
+        return None
+
+    def bal(d: date) -> Decimal:
+        b = pts[0][1]
+        for day, v in pts:
+            if day > d:
+                break
+            b = v
+        return b
+
+    gross = earned = Decimal(0)
+    unknown_rate = False
+    for start, end in quinzaines(year):
+        rate = rate_on(start)
+        if rate is None:
+            unknown_rate = True
+            continue
+        # plus bas solde de la quinzaine : au début, ou à un relevé tombant dans la quinzaine
+        low = min([bal(start)] + [v for day, v in pts if start < day <= end])
+        q = max(low, Decimal(0)) * Decimal(rate) / Decimal(100) / Decimal(24)
+        gross += q
+        if end < today:
+            earned += q
+    return {
+        "gross": round(gross, 2), "earned": round(earned, 2),
+        "backfilled": pts[0][0] > date(year, 1, 1),   # solde d'avant le premier relevé supposé identique
+        "projected": today <= date(year, 12, 31),      # quinzaines à venir au dernier solde connu
+        "unknown_rate": unknown_rate,
+    }
+
+
+def rate_lookup(rows: list[dict]):
+    """rows : regulated_rates ; retourne rate_on(kind, jour) -> taux en vigueur ce jour-là (None si aucun)."""
+    by_kind: dict[str, list[tuple[date, Decimal]]] = {}
+    for r in rows:
+        by_kind.setdefault(r["kind"], []).append((r["valid_from"], r["rate"]))
+    for v in by_kind.values():
+        v.sort()
+
+    def rate_on(kind: str, d: date) -> Decimal | None:
+        cur = None
+        for since, rate in by_kind.get(kind, []):
+            if since <= d:
+                cur = rate
+        return cur
+    return rate_on
 
 
 def load_rules(c) -> tuple[int | None, dict[str, dict]]:
@@ -1112,11 +1195,12 @@ def put_fiscal_profile(p: TaxProfileIn):
 class FiscalAccountIn(BaseModel):
     opened_on: date | None = None
     savings_kind: str | None = None
+    interest_rate: Decimal | None = None   # % annuel brut propre au compte (Livret Jeune, PEL, livret bancaire)
 
 
 @app.put("/budget/fiscal/accounts/{account_id}")
 def put_fiscal_account(account_id: int, body: FiscalAccountIn):
-    """Date d'ouverture (ancienneté fiscale) et nature du livret ; seuls les champs envoyés sont modifiés."""
+    """Date d'ouverture (ancienneté fiscale), nature et taux propre du livret ; seuls les champs envoyés sont modifiés."""
     sent = body.model_fields_set
     with pool.connection() as c:
         acc = c.execute("SELECT type FROM accounts WHERE id = %s", (account_id,)).fetchone()
@@ -1125,9 +1209,15 @@ def put_fiscal_account(account_id: int, body: FiscalAccountIn):
         if "savings_kind" in sent:
             if acc["type"] != "livret":
                 raise HTTPException(422, "Nature réservée aux livrets")
-            if body.savings_kind not in (None, "autre", *SAVINGS_KINDS):
+            if body.savings_kind not in (None, *LIVRET_KINDS):
                 raise HTTPException(422, "Nature de livret inconnue")
             c.execute("UPDATE accounts SET savings_kind = %s WHERE id = %s", (body.savings_kind, account_id))
+        if "interest_rate" in sent:
+            if acc["type"] != "livret":
+                raise HTTPException(422, "Taux réservé aux livrets")
+            if body.interest_rate is not None and not (0 <= body.interest_rate <= 20):
+                raise HTTPException(422, "Taux annuel attendu entre 0 et 20 %")
+            c.execute("UPDATE accounts SET interest_rate = %s WHERE id = %s", (body.interest_rate, account_id))
         if "opened_on" in sent:
             if body.opened_on and body.opened_on > date.today():
                 raise HTTPException(422, "Date d'ouverture dans le futur")
@@ -1153,7 +1243,7 @@ def fiscal_summary(person: int | None = None):
                WHERE a.active AND a.type IN ('pea','assurance_vie','per')
                GROUP BY a.id ORDER BY a.type, a.opened_on NULLS LAST""", (person,)).fetchall()
         livrets = c.execute(
-            """SELECT a.id, a.name, a.institution, a.savings_kind, a.opened_on, v.balance, v.day,
+            """SELECT a.id, a.name, a.institution, a.savings_kind, a.interest_rate, a.opened_on, v.balance, v.day,
                       COALESCE(array_agg(h.person_id ORDER BY h.person_id) FILTER (WHERE h.person_id IS NOT NULL), '{}') AS holder_ids
                FROM account_weights(%s) w JOIN accounts a ON a.id = w.account_id
                LEFT JOIN account_holders h ON h.account_id = a.id
@@ -1161,6 +1251,16 @@ def fiscal_summary(person: int | None = None):
                                   ORDER BY day DESC LIMIT 1) v ON true
                WHERE a.active AND a.type = 'livret'
                GROUP BY a.id, v.balance, v.day ORDER BY a.name""", (person,)).fetchall()
+        year = today.year
+        history: dict[int, list[tuple[date, Decimal]]] = {}
+        for r in c.execute(
+                """SELECT v.account_id, v.day, v.balance FROM valuations v
+                   WHERE v.account_id = ANY(%s) AND NOT v.estimated AND v.day <= make_date(%s, 12, 31)
+                     AND v.day >= COALESCE((SELECT max(day) FROM valuations w WHERE w.account_id = v.account_id
+                                            AND NOT w.estimated AND w.day < make_date(%s, 1, 1)), make_date(%s, 1, 1))""",
+                ([lv["id"] for lv in livrets], year, year, year)).fetchall():
+            history.setdefault(r["account_id"], []).append((r["day"], r["balance"]))
+        rate_on = rate_lookup(c.execute("SELECT kind, valid_from, rate FROM regulated_rates").fetchall())
         per_trades = {r["person_id"]: r["paid"] for r in c.execute(
             """SELECT h.person_id, round(sum((tr.quantity * COALESCE(tr.price, 0) + tr.fees) * h.share), 2) AS paid
                FROM trades tr JOIN accounts a ON a.id = tr.account_id AND a.type = 'per'
@@ -1261,12 +1361,45 @@ def fiscal_summary(person: int | None = None):
             regulated.append(row)
         totals.append(t)
 
+    # Intérêts de l'année par livret (règle de la quinzaine), brut et net de PFU pour les livrets imposables
+    pfu = R["pfu.taux"]["value"] if "pfu.taux" in R else None
+    interest_rows, interest_total = [], {"gross": Decimal(0), "net": Decimal(0), "earned": Decimal(0)}
+    for lv in livrets:
+        kind = lv["savings_kind"]
+        own = lv["interest_rate"]
+        if own is not None:
+            rate_src, rate_fn = "compte", (lambda d, r=own: r)
+        elif kind in ("livret_a", "ldds", "lep", "cel"):
+            rate_src, rate_fn = "réglementé", (lambda d, k=kind: rate_on(k, d))
+        elif kind == "livret_jeune":   # au moins le taux du Livret A ; la banque peut faire mieux
+            rate_src, rate_fn = "minimum légal", (lambda d: rate_on("livret_a", d))
+        else:
+            rate_src, rate_fn = None, (lambda d: None)
+        res = quinzaine_interest(history.get(lv["id"], []), year, rate_fn, today)
+        row = {"account_id": lv["id"], "name": lv["name"], "institution": lv["institution"], "kind": kind,
+               "label": LIVRET_KINDS.get(kind or "", "À préciser"), "rate": rate_fn(today), "rate_source": rate_src,
+               "taxed": kind not in TAX_FREE_KINDS, "gross": None, "net": None, "earned": None,
+               "backfilled": None, "projected": None}
+        if res and rate_src:
+            net = res["gross"] if row["taxed"] is False else (
+                round(res["gross"] * (1 - pfu / 100), 2) if pfu is not None else None)
+            row.update(gross=res["gross"], net=net, earned=res["earned"], backfilled=res["backfilled"],
+                       projected=res["projected"])
+            interest_total["gross"] += res["gross"]
+            interest_total["earned"] += res["earned"]
+            interest_total["net"] += net or 0
+        elif rate_src is None and kind is not None:
+            warnings.append(f"Taux à saisir pour {lv['name']} ({row['label']}) : intérêts non estimés.")
+        interest_rows.append(row)
+
     return {
         "rules_year": rules_year, "unverified_rules": unverified, "profile_year": prof["income_year"],
         "joint": prof["joint"], "lep": lep,
         "per": {"pass": pass_, "floor": round(floor_, 2), "cap": round(cap, 2), "items": per},
         "envelopes": envelopes,
         "av_allowance": {"basis": av_basis, "value": R[f"av.abattement.{av_basis}"]["value"] if av_basis else None},
-        "livrets": {"accounts": livrets, "items": regulated, "totals": totals},
+        "livrets": {"accounts": livrets, "items": regulated, "totals": totals,
+                    "interest": {"year": year, "items": interest_rows, "pfu": pfu,
+                                 **{k: round(v, 2) for k, v in interest_total.items()}}},
         "warnings": warnings,
     }
