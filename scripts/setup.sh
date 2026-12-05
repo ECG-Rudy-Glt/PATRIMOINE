@@ -77,6 +77,9 @@ else
   echo "OK  .env existe déjà : mots de passe conservés."
 fi
 mkdir -p secrets
+# Clés des connecteurs de sites bancaires (profil « sites ») : créées si absentes, jamais réécrites.
+[ -n "$(get APP_SIDECAR_API_KEY)" ] || set_kv APP_SIDECAR_API_KEY "$(openssl rand -hex 32)"
+[ -n "$(get BANK_WEB_KEY)" ] || set_kv BANK_WEB_KEY "$(openssl rand -base64 32 | tr '+/' '-_')"
 
 # --- 2. Options facultatives ----------------------------------------------------------------------------------
 if [ "$YES" = 1 ]; then

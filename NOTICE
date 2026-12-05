@@ -6,3 +6,7 @@ Ce produit est publié sous licence Apache 2.0 (voir LICENSE).
 Composants tiers distribués avec ce dépôt (licences respectives) : React, Recharts, Vite (interface web) ;
 Tauri et ses dépendances Rust (application de bureau, desktop/). Les dépendances exactes figurent dans
 services/web/package-lock.json et desktop/package-lock.json.
+
+Option « sites » (docker-compose.yml, profil sites) : les conteneurs caisse-epargne-auth et cic-auth du projet
+Picsou (https://github.com/Cloeille/picsou-finance, Apache 2.0 + Commons Clause) sont téléchargés depuis leur
+registre, non modifiés ; ils ne sont pas distribués avec ce dépôt et aucun de leurs fichiers n'y est copié.

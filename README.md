@@ -46,7 +46,7 @@ Le projet est **ouvert et en construction**. Il est utilisé en production par s
 
 | | |
 |---|---|
-| **Comptes** | Agrégation des banques par les API DSP2 officielles via [Enable Banking](https://enablebanking.com/) (lecture seule, accès restreint gratuit à ses propres comptes). |
+| **Comptes** | Agrégation des banques par les API DSP2 officielles via [Enable Banking](https://enablebanking.com/) (lecture seule, accès restreint gratuit à ses propres comptes). Livrets, PEL, LEP, PER et assurance-vie de la Caisse d'Epargne et du Crédit Mutuel lus sur le site de la banque, en option (`docker compose --profile sites up -d`), par les connecteurs du projet [Picsou](https://github.com/Cloeille/picsou-finance). |
 | **Budget** | Catégorisation automatique par règles, budget par cycle de paie, montant épargnable. |
 | **Objectifs** | Suivi de chaque objectif d'épargne (précaution, retraite, projet…). |
 | **Placements** | Positions, prix de revient, allocation réelle contre cible, filtre fiscal, coût des frais. |

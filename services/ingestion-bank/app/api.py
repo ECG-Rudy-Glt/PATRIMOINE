@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from . import enablebanking as eb
 from . import store
+from . import webbank as wb
 
 app = FastAPI(title="bank")
 log = logging.getLogger("bank")
@@ -185,3 +186,131 @@ def sync():
     if failures:
         raise HTTPException(500, f"{failures} compte(s) en échec")
     return {"ok": True}
+
+
+# ─── Sites des banques (livrets, PEL, LEP, PER, assurance-vie) : connecteurs de Picsou ─────────────────────
+# Le mot de passe (Crédit Mutuel) et les chiffres du clavier (Caisse d'Epargne) ne font que transiter vers le
+# connecteur ; rien n'est journalisé (uvicorn --no-access-log, aucun corps de requête dans les logs).
+
+def _web_error(e: wb.WebBankError) -> HTTPException:
+    return HTTPException(e.status, str(e))
+
+
+def _check_bank(bank: str):
+    if bank not in wb.BANKS:
+        raise HTTPException(404, "Banque non prise en charge")
+
+
+def _holders(ids: list[int]) -> dict:
+    with store.connect() as c:
+        known = {r["id"] for r in c.execute("SELECT id FROM persons").fetchall()}
+    if ids and not set(ids) <= known:
+        raise HTTPException(422, "Titulaire inconnu")
+    return store.split_holders(ids) if ids else {}
+
+
+@app.get("/bank/web")
+def web_list():
+    with store.connect() as c:
+        rows = {r["bank"]: r for r in c.execute(
+            """SELECT bank, session_enc IS NOT NULL AS connected, holders, accounts, unsupported, connected_at,
+                      last_sync_at, last_error FROM bank_web_sessions""").fetchall()}
+    return [{"bank": b, "label": v["label"], "institution": v["institution"],
+             **(rows.get(b) or {"connected": False, "holders": {}, "accounts": [], "unsupported": 0,
+                                "connected_at": None, "last_sync_at": None, "last_error": None}),
+             "progress": wb.status(b)} for b, v in wb.BANKS.items()]
+
+
+class WebStartIn(BaseModel):
+    login: str                      # identifiant client (Caisse d'Epargne : chiffres seulement)
+    password: str | None = None     # Crédit Mutuel uniquement ; jamais gardé
+    holders: list[int] = []
+
+
+@app.post("/bank/web/{bank}/initiate")
+def web_initiate(bank: str, body: WebStartIn):
+    _check_bank(bank)
+    holders = _holders(body.holders)
+    try:
+        if bank == "caisse_epargne":
+            if not body.login.isdigit() or not 1 <= len(body.login) <= 20:
+                raise HTTPException(422, "Identifiant Caisse d'Epargne : des chiffres uniquement")
+            r = wb.call(bank, "/initiate", {"customerId": body.login}, timeout=90)
+            wb.remember(r["processId"], bank, holders)
+            return {"process_id": r["processId"], "step": "clavier", "keypad": r["keypad"],
+                    "expires_in": r.get("expiresInSeconds")}
+        if not body.password:
+            raise HTTPException(422, "Mot de passe requis")
+        r = wb.call(bank, "/initiate", {"login": body.login, "password": body.password,
+                                        "sessionState": wb.previous_state(bank)}, timeout=90)
+    except wb.WebBankError as e:
+        raise _web_error(e)
+    if not r.get("mfaRequired"):          # appareil reconnu : pas de validation, session directement
+        wb.save_session(bank, r["sessionState"], holders)
+        with SYNC_LOCK:
+            try:
+                res = wb.sync(bank)
+            except wb.WebBankError as e:
+                raise _web_error(e)
+        wb.set_status(bank, "ok", wb.summary(res))
+        return {"process_id": None, "step": "fini", "message": wb.summary(res)}
+    wb.remember(r["processId"], bank, holders)
+    return {"process_id": r["processId"], "step": "sms" if r.get("mfaType") == "SMS" else "appli"}
+
+
+class KeypadIn(BaseModel):
+    process_id: str
+    positions: list[int]
+
+
+@app.post("/bank/web/caisse_epargne/keypad")
+def web_keypad(body: KeypadIn):
+    if not 6 <= len(body.positions) <= 12 or any(not 0 <= p <= 9 for p in body.positions):
+        raise HTTPException(422, "Code incomplet")
+    try:
+        wb.take(body.process_id, "caisse_epargne")
+        wb.call("caisse_epargne", "/keypad", {"processId": body.process_id, "positions": body.positions}, timeout=90)
+    except wb.WebBankError as e:
+        raise _web_error(e)
+    wb.finish_in_background("caisse_epargne", body.process_id, None, SYNC_LOCK)
+    return {"step": "validation"}
+
+
+class CompleteIn(BaseModel):
+    process_id: str
+    code: str | None = None          # code SMS (Crédit Mutuel), sinon validation dans l'appli
+
+
+@app.post("/bank/web/{bank}/complete")
+def web_complete(bank: str, body: CompleteIn):
+    _check_bank(bank)
+    if bank == "caisse_epargne":
+        raise HTTPException(422, "Caisse d'Epargne : la validation suit le clavier")
+    try:
+        wb.finish_in_background(bank, body.process_id, body.code, SYNC_LOCK)
+    except wb.WebBankError as e:
+        raise _web_error(e)
+    return {"step": "validation"}
+
+
+@app.post("/bank/web/{bank}/sync")
+def web_sync(bank: str):
+    _check_bank(bank)
+    with SYNC_LOCK:
+        try:
+            res = wb.sync(bank)
+        except wb.WebBankError as e:
+            raise _web_error(e)
+    wb.set_status(bank, "ok", wb.summary(res))
+    return {"message": wb.summary(res), **res}
+
+
+@app.delete("/bank/web/{bank}")
+def web_forget(bank: str):
+    """Oublie la session gardée (les comptes et leur historique restent). La banque peut la garder active jusqu'à
+    son expiration : se déconnecter aussi depuis son appli si besoin."""
+    _check_bank(bank)
+    with store.connect() as c:
+        c.execute("UPDATE bank_web_sessions SET session_enc = NULL WHERE bank = %s", (bank,))
+    return {"ok": True}
+

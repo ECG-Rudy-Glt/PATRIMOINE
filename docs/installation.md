@@ -44,6 +44,21 @@ Ensuite : [premiers pas](demarrage.md) (vos personnes et comptes, conseiller IA,
 
 Il n'y a **pas de compte utilisateur** : voir « Authentification » plus bas.
 
+## Livrets, PEL, LEP, PER et assurance-vie (option)
+
+Enable Banking (DSP2) ne donne que les comptes courants. Pour la Caisse d'Epargne et le Crédit Mutuel, deux conteneurs du projet [Picsou](https://github.com/Cloeille/picsou-finance) lisent le reste sur le site de la banque :
+
+```bash
+./scripts/setup.sh                       # crée APP_SIDECAR_API_KEY et BANK_WEB_KEY si absentes
+docker compose --profile sites up -d
+```
+
+Puis **Banques → Livrets et épargne** :
+- **Caisse d'Epargne** : identifiant, code sur le clavier de la banque, validation Sécur'Pass. Livrets, PEL, LEP (avec opérations), PER et assurance-vie (solde).
+- **Crédit Mutuel** : identifiant, mot de passe, validation dans l'appli. Livrets (solde).
+
+Les PEA ne sont pas lus par ces connecteurs. Mot de passe et codes ne font que transiter ; seule la session du site est gardée, chiffrée par `BANK_WEB_KEY`. Un livret déjà saisi à la main est rattaché s'il est le seul de sa nature dans l'établissement `CE_INSTITUTION` / `CM_INSTITUTION`. Fonction récente : signalez tout écart dans une issue.
+
 ## Authentification : à placer devant
 
 Patrimoine n'embarque pas de système de connexion. Les ports sont liés à `127.0.0.1` : l'application n'est accessible que depuis la machine qui l'héberge. Pour l'utiliser depuis un autre appareil ou depuis Internet, placez un **reverse proxy qui authentifie** devant le port 8080 (Caddy, Traefik ou nginx avec authentification de base, ou un SSO tel qu'Authentik). Ne publiez jamais les ports tels quels : l'application contient vos données financières. Un exemple Caddy est dans [deploiement.md](deploiement.md#exposition-sur-internet). Chiffrez aussi le disque de la machine.

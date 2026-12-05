@@ -192,6 +192,15 @@ export type BankSession = {
   accounts: { uid: string; name: string | null; account_id: number | null; type: string | null; last_sync_at: string | null; holders: string | null }[];
 };
 
+export type WebBank = {
+  bank: "caisse_epargne" | "credit_mutuel"; label: string; institution: string; connected: boolean;
+  holders: Record<string, string>; accounts: { external_id: string; name: string; kind: string }[]; unsupported: number;
+  connected_at: string | null; last_sync_at: string | null; last_error: string | null;
+  progress: { state: "validation" | "synchro" | "ok" | "erreur"; message: string } | null;
+};
+export type WebStart = { process_id: string | null; step: "clavier" | "sms" | "appli" | "fini";
+  keypad?: { images: string[]; columns: number }; expires_in?: number; message?: string };
+
 async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
   const r = await fetch(`/api${path}`, {
     method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined,
@@ -302,6 +311,15 @@ export const api = {
   aspsps: (country = "FR") => get<Aspsp[]>(`/bank/aspsps?country=${country}`),
   bankSessions: () => get<BankSession[]>("/bank/sessions"),
   bankAuth: (bank: string, holders: number[], country = "FR") => send<{ url: string }>("POST", "/bank/auth", { bank, country, holders }),
+  webBanks: () => get<WebBank[]>("/bank/web"),
+  webStart: (bank: string, login: string, password: string | null, holders: number[]) =>
+    send<WebStart>("POST", `/bank/web/${bank}/initiate`, { login, password, holders }),
+  webKeypad: (processId: string, positions: number[]) =>
+    send<{ step: string }>("POST", "/bank/web/caisse_epargne/keypad", { process_id: processId, positions }),
+  webComplete: (bank: string, processId: string, code: string | null) =>
+    send<{ step: string }>("POST", `/bank/web/${bank}/complete`, { process_id: processId, code }),
+  webSync: (bank: string) => send<{ message: string }>("POST", `/bank/web/${bank}/sync`),
+  webForget: (bank: string) => send<{ ok: boolean }>("DELETE", `/bank/web/${bank}`),
   bankRenew: (sessionId: string) => send<{ url: string }>("POST", `/bank/sessions/${encodeURIComponent(sessionId)}/renew`),
   categories: () => get<Category[]>("/budget/categories"),
   budgetSummary: (person: number | null) => get<BudgetSummary>(`/budget/summary?${who(person)}`),

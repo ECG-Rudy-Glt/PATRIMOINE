@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api, BankSession } from "../api";
+import { api, BankSession, WebBank, WebStart } from "../api";
 import { useFetch } from "../useFetch";
 import { date, dateTime, pretty } from "../format";
 import { ErrorState, LoadingState } from "../components/ui";
@@ -98,6 +98,8 @@ export default function Banks() {
         )}
       </div>
 
+      <SiteBanks persons={persons.data ?? []} />
+
       <div className="grid two">
         <AddBank persons={persons.data ?? []} busy={busy} onStart={(bank, holders) => go("add", () => api.bankAuth(bank, holders))} />
         <div className="card">
@@ -164,5 +166,157 @@ function AddBank({ persons, busy, onStart }: {
         </div>
       )}
     </div>
+  );
+}
+
+// ─── Livrets, PEL, LEP, PER, assurance-vie : lus sur le site de la banque (connecteurs de Picsou) ──────────
+
+const detail = (e: unknown) => {
+  const m = String(e).match(/^Error: \d+ (.*)$/s);
+  try { return m ? JSON.parse(m[1]).detail ?? m[1] : String(e); } catch { return m ? m[1] : String(e); }
+};
+const WHAT: Record<string, string> = {
+  caisse_epargne: "Livrets, PEL, LEP, PER et assurance-vie, avec les opérations des livrets.",
+  credit_mutuel: "Livrets (solde seulement).",
+};
+
+function SiteBanks({ persons }: { persons: { id: number; name: string }[] }) {
+  const [tick, setTick] = useState(0);
+  const banks = useFetch(api.webBanks, [tick]);
+  const waiting = banks.data?.some((b) => b.progress && ["validation", "synchro"].includes(b.progress.state));
+  useEffect(() => {                      // validation sur le téléphone : l'état est relu toutes les 2 s
+    if (!waiting) return;
+    const t = setInterval(() => setTick((n) => n + 1), 2000);
+    return () => clearInterval(t);
+  }, [waiting]);
+  return (
+    <div className="card mb-16">
+      <h2>Livrets et épargne <span className="sub">lus sur le site de la banque : la DSP2 ne donne que les comptes courants</span></h2>
+      {banks.error ? <ErrorState error={banks.error} what="les connexions aux sites" onRetry={() => setTick((n) => n + 1)} />
+        : banks.loading && !banks.data ? <LoadingState />
+        : <div className="grid two">{banks.data?.map((b) => <SiteBank key={b.bank} b={b} persons={persons} onChange={() => setTick((n) => n + 1)} />)}</div>}
+      <p className="explain">
+        Le mot de passe et les chiffres du clavier ne font que transiter vers le connecteur : ils ne sont ni gardés ni
+        journalisés. Seule la session du site est conservée, chiffrée ; la banque la ferme d'elle-même au bout d'un
+        moment, il suffit alors de se reconnecter. Les comptes déjà saisis à la main sont repris avec leur historique.
+        PEA, comptes-titres et assurances de la banque ne sont pas lus (saisie ou import CSV).
+      </p>
+    </div>
+  );
+}
+
+function SiteBank({ b, persons, onChange }: { b: WebBank; persons: { id: number; name: string }[]; onChange: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [login, setLogin] = useState("");
+  const [password, setPassword] = useState("");
+  const [holders, setHolders] = useState<number[]>(() => Object.keys(b.holders).map(Number));
+  const [start, setStart] = useState<WebStart | null>(null);
+  const [positions, setPositions] = useState<number[]>([]);
+  const [code, setCode] = useState("");
+  const ce = b.bank === "caisse_epargne";
+  const p = b.progress;
+  const working = !!p && ["validation", "synchro"].includes(p.state);
+
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true); setErr(null);
+    try { await f(); } catch (e) { setErr(detail(e)); } finally { setBusy(false); }
+  };
+  const reset = () => { setStart(null); setPositions([]); setCode(""); setPassword(""); setOpen(false); };
+  const begin = () => run(async () => {
+    const r = await api.webStart(b.bank, login.trim(), ce ? null : password, holders);
+    setPassword("");                     // jamais gardé dans la page
+    if (r.step === "fini") { reset(); onChange(); return; }
+    setStart(r);
+    if (r.step === "appli") { await api.webComplete(b.bank, r.process_id!, null); reset(); onChange(); }
+  });
+  const sendKeypad = () => run(async () => { await api.webKeypad(start!.process_id!, positions); reset(); onChange(); });
+  const sendSms = () => run(async () => { await api.webComplete(b.bank, start!.process_id!, code); reset(); onChange(); });
+  const toggle = (id: number) => setHolders((h) => (h.includes(id) ? h.filter((x) => x !== id) : [...h, id]));
+
+  return (
+    <section className="bank-session">
+      <div className="line ai-flex-start">
+        <div>
+          <b className="fs-15">{b.label}</b>
+          <div className="acct-meta mt-2">{WHAT[b.bank]}</div>
+        </div>
+        {b.connected
+          ? <button disabled={busy || working} onClick={() => run(async () => { await api.webSync(b.bank); onChange(); })}>
+              {busy ? "Lecture…" : "Synchroniser"}</button>
+          : !open && <button className="primary" onClick={() => setOpen(true)}>Se connecter</button>}
+      </div>
+      <div className="chips ai-center">
+        {b.connected ? <Status level="good">Connecté</Status>
+          : b.last_sync_at ? <Status level="warning">À reconnecter</Status> : <span className="acct-meta">Non connecté</span>}
+        {b.last_sync_at && <span className="acct-meta">dernière synchro {dateTime(b.last_sync_at)}</span>}
+      </div>
+      {!!b.accounts.length && (
+        <div className="acct-meta">{b.accounts.map((a) => <span key={a.external_id} className="d-block">{pretty(a.name)}</span>)}
+          {b.unsupported > 0 && <span className="d-block">{b.unsupported} contrat(s) non lu(s) : PEA, assurances…</span>}</div>
+      )}
+      {p && <div className={`acct-meta ${p.state === "erreur" ? "neg" : ""}`} role="status">{p.message}</div>}
+      {b.last_error && !p && <div className="acct-meta neg">{b.last_error}</div>}
+      {err && <div className="acct-meta neg" role="alert">{err}</div>}
+
+      {open && !start && (
+        <div className="stack mt-10">
+          <input autoComplete="username" inputMode={ce ? "numeric" : undefined} placeholder={ce ? "Identifiant client (chiffres)" : "Identifiant"}
+                 value={login} onChange={(e) => setLogin(e.target.value)} aria-label={`Identifiant ${b.label}`} />
+          {!ce && <input type="password" autoComplete="current-password" placeholder="Mot de passe" value={password}
+                         onChange={(e) => setPassword(e.target.value)} aria-label={`Mot de passe ${b.label}`} />}
+          <div className="toolbar mb-0">
+            {persons.map((x) => (
+              <label key={x.id} className="inline-check"><input type="checkbox" checked={holders.includes(x.id)} onChange={() => toggle(x.id)} />{x.name}</label>
+            ))}
+          </div>
+          <div className="line gap-6">
+            <button className="primary" disabled={busy || !login.trim() || (!ce && !password) || !holders.length} onClick={begin}>
+              {busy ? "Connexion…" : "Continuer"}</button>
+            <button className="ghost" onClick={reset}>Annuler</button>
+          </div>
+        </div>
+      )}
+
+      {start?.step === "clavier" && start.keypad && (
+        <div className="stack mt-10">
+          <div className="acct-meta">Tapez votre code sur le clavier de la banque ({positions.length} chiffre{positions.length > 1 ? "s" : ""}),
+            puis validez la demande Sécur'Pass sur votre téléphone.</div>
+          <div style={{ display: "grid", gridTemplateColumns: `repeat(${start.keypad.columns}, 56px)`, gap: 6 }}>
+            {start.keypad.images.map((src, i) => (
+              <button key={i} type="button" className="ghost" style={{ padding: 4, height: 56 }} disabled={busy || positions.length >= 12}
+                      aria-label={`Touche ${i + 1}`} onClick={() => setPositions((x) => [...x, i])}>
+                <img src={src} alt="" style={{ maxWidth: "100%", maxHeight: "100%" }} />
+              </button>
+            ))}
+          </div>
+          <div className="mono" aria-live="polite">{"•".repeat(positions.length) || "\u00a0"}</div>
+          <div className="line gap-6">
+            <button className="primary" disabled={busy || positions.length < 6} onClick={sendKeypad}>{busy ? "Envoi…" : "Valider"}</button>
+            <button className="ghost" disabled={busy} onClick={() => setPositions([])}>Effacer</button>
+            <button className="ghost" disabled={busy} onClick={reset}>Annuler</button>
+          </div>
+        </div>
+      )}
+
+      {start?.step === "sms" && (
+        <div className="stack mt-10">
+          <input inputMode="numeric" autoComplete="one-time-code" placeholder="Code reçu par SMS" value={code}
+                 onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} aria-label="Code SMS" />
+          <div className="line gap-6">
+            <button className="primary" disabled={busy || code.length < 4} onClick={sendSms}>Valider</button>
+            <button className="ghost" onClick={reset}>Annuler</button>
+          </div>
+        </div>
+      )}
+
+      {b.connected && !working && (
+        <div className="mt-6">
+          <button className="ghost acct-meta" onClick={() => run(async () => { await api.webForget(b.bank); onChange(); })}>
+            Oublier la session</button>
+        </div>
+      )}
+    </section>
   );
 }
