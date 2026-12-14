@@ -74,7 +74,7 @@ Ouvrez <http://localhost:8080>. L'application démarre vide, avec des données d
 
 - Premiers pas après l'installation (vos données, IA, banques, sauvegarde) : [docs/demarrage.md](docs/demarrage.md) ([English](docs/getting-started.md))
 - Guide pas à pas (première connexion, mise à jour, sauvegarde, dépannage) : [docs/installation.md](docs/installation.md) ([English](docs/installation.en.md))
-- Application de bureau Windows et Linux : [docs/application-bureau.md](docs/application-bureau.md)
+- Application de bureau Windows, macOS et Linux : [docs/application-bureau.md](docs/application-bureau.md)
 - Configuration complète (banques, planification, reverse proxy) : [docs/deploiement.md](docs/deploiement.md)
 
 ## Architecture
