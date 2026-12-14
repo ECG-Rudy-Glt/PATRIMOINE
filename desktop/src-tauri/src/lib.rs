@@ -111,6 +111,36 @@ fn get_server(app: AppHandle) -> Option<String> {
     load_config(&app).server
 }
 
+/// Message d'erreur lisible : la cause réelle (nom introuvable, connexion refusée, certificat…) et son détail technique.
+fn explain(e: &reqwest::Error, fr: bool) -> String {
+    use std::error::Error as _;
+    let mut detail = e.to_string();
+    let mut src = e.source();
+    while let Some(x) = src {
+        detail.push_str(" : ");
+        detail.push_str(&x.to_string());
+        src = x.source();
+    }
+    let d = detail.to_lowercase();
+    let (f, en) = if e.is_timeout() {
+        ("Le serveur ne répond pas (délai dépassé).", "The server does not respond (timeout).")
+    } else if d.contains("dns") || d.contains("lookup") || d.contains("name or service not known") || d.contains("no such host") {
+        ("Nom de serveur introuvable (DNS). Vérifiez l'adresse. Si votre serveur n'est visible que chez vous, cet ordinateur doit être sur ce réseau (ou son VPN) et utiliser son DNS.",
+         "Server name not found (DNS). Check the address. If your server is only visible at home, this computer must be on that network (or its VPN) and use its DNS.")
+    } else if d.contains("refused") {
+        ("Connexion refusée : le serveur est arrêté ou ce port est fermé.", "Connection refused: the server is stopped or this port is closed.")
+    } else if d.contains("certificate") || d.contains("tls") || d.contains("handshake") {
+        ("Certificat du serveur refusé (https).", "Server certificate rejected (https).")
+    } else if d.contains("unreachable") || d.contains("no route") {
+        ("Réseau injoignable depuis cet ordinateur.", "Network unreachable from this computer.")
+    } else if e.is_connect() {
+        ("Impossible de se connecter à ce serveur. Vérifiez l'adresse et le réseau.", "Cannot connect to this server. Check the address and your network.")
+    } else {
+        ("Le serveur est injoignable.", "The server is unreachable.")
+    };
+    format!("{}\n({}{})", if fr { f } else { en }, if fr { "détail : " } else { "details: " }, detail)
+}
+
 /// Valide l'adresse et vérifie que le serveur répond. Toute réponse HTTP (même 401/403 d'un proxy
 /// d'authentification) prouve que le serveur est joignable.
 #[tauri::command]
@@ -125,9 +155,7 @@ async fn test_server(url: String, lang: Option<String>) -> Result<String, String
         .map_err(|e| e.to_string())?;
     match client.get(parsed.clone()).send().await {
         Ok(_) => Ok(parsed.to_string()),
-        Err(e) if e.is_timeout() => Err(if fr { "Le serveur ne répond pas (délai dépassé).".into() } else { "The server does not respond (timeout).".into() }),
-        Err(e) if e.is_connect() => Err(if fr { "Impossible de se connecter à ce serveur. Vérifiez l'adresse et le réseau.".into() } else { "Cannot connect to this server. Check the address and your network.".into() }),
-        Err(_) => Err(if fr { "Le serveur est injoignable ou son certificat est invalide.".into() } else { "The server is unreachable or its certificate is invalid.".into() }),
+        Err(e) => Err(explain(&e, fr)),
     }
 }
 
