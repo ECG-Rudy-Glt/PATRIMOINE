@@ -23,6 +23,9 @@ const Fiscal = lazy(() => import("./pages/Fiscal"));
 const Banks = lazy(() => import("./pages/Banks"));
 const Household = lazy(() => import("./pages/Household"));
 
+// Une fois l'accueil affiché, le code des autres pages se charge en arrière-plan : changer de page ne l'attend plus
+const PAGES = [() => import("./pages/Accounts"), () => import("./pages/Transactions"), () => import("./pages/Budget"), () => import("./pages/Alerts"), () => import("./pages/Goals"), () => import("./pages/Advice"), () => import("./pages/Invest"), () => import("./pages/Export"), () => import("./pages/Fiscal"), () => import("./pages/Banks"), () => import("./pages/Household")];
+
 const NAV: NavItem[] = [
   { to: "/", label: "Accueil", icon: "home" },
   { to: "/comptes", label: "Comptes & flux", icon: "accounts" },
@@ -56,6 +59,10 @@ export default function App() {
     window.scrollTo({ top: 0 });
   }, [loc.pathname]);
   const [personsTick, setPersonsTick] = useState(0);
+  useEffect(() => {
+    const t = setTimeout(() => PAGES.forEach((load) => load().catch(() => undefined)), 1500);
+    return () => clearTimeout(t);
+  }, []);
   const persons = useFetch(api.persons, [personsTick]);
   useEffect(() => {
     const reload = () => setPersonsTick((n) => n + 1);

@@ -201,7 +201,18 @@ export type WebBank = {
 export type WebStart = { process_id: string | null; step: "clavier" | "sms" | "appli" | "fini";
   keypad?: { images: string[]; columns: number }; expires_in?: number; message?: string };
 
+// Cache d'affichage de useFetch : toute écriture le rend caduc (numéro de génération)
+export let generation = 0;
+// Chemins GET demandés pendant un appel suivi par trace() : ils servent de clé au cache de useFetch
+let seen: string[] | null = null;
+export function trace<T>(fn: () => T): [T, string[]] {
+  const prev = seen;
+  seen = [];
+  try { const out = fn(); return [out, seen]; } finally { seen = prev; }
+}
+
 async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+  generation++;
   const r = await fetch(`/api${path}`, {
     method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined,
   });
@@ -210,6 +221,7 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 async function get<T>(path: string): Promise<T> {
+  seen?.push(path);
   const r = await fetch(`/api${path}`);
   if (!r.ok) throw new Error(`${r.status} ${path}`);
   return r.json();
@@ -304,12 +316,14 @@ export const api = {
     send<{ id: number }>("POST", "/alloc/trades", t),
   deleteTrade: (id: number) => send("DELETE", `/alloc/trades/${id}`),
   importTrades: async (account_id: number, csv: string) => {
+    generation++;
     const r = await fetch(`/api/alloc/trades/import?account_id=${account_id}`, { method: "POST", headers: { "content-type": "text/plain" }, body: csv });
     if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
     return r.json() as Promise<{ imported: number; errors: string[] }>;
   },
   // import d'un export bancaire : octets bruts du fichier (l'encodage, souvent cp1252, est géré côté serveur)
   importHistory: async (account_id: number, file: ArrayBuffer, filename: string, mode: "extend" | "all", dry_run: boolean) => {
+    generation++;
     const r = await fetch(`/api/accounts/${account_id}/import?mode=${mode}&dry_run=${dry_run ? 1 : 0}&filename=${encodeURIComponent(filename)}`,
       { method: "POST", headers: { "content-type": "application/octet-stream" }, body: file });
     if (!r.ok) {

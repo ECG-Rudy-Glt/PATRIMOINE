@@ -235,8 +235,8 @@ h1 { font-size: var(--fs-2xl); font-weight: 600; letter-spacing: -.03em; line-he
 .sheet-item .count { position: absolute; top: 8px; right: 12px; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes sheet-up { from { transform: translateY(24px); opacity: 0; } }
-@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-main > * { animation: rise .4s var(--ease) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+main > * { animation: rise .2s var(--ease) both; }
 .refreshing { opacity: .6; transition: opacity .2s; }
 
 /* ---------- données : tableaux, légendes, graphiques ---------- */
