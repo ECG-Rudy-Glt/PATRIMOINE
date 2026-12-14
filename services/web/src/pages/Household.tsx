@@ -4,16 +4,16 @@ import { useFetch } from "../useFetch";
 import { ACCOUNT_TYPES, money, pretty } from "../format";
 import { ErrorState, LoadingState } from "../components/ui";
 
-// Saisie rapide : un clic remplit le formulaire, il ne reste qu'à indiquer le solde.
+// Un toucher sur un type ouvre la saisie dans la carte de la personne : il ne reste que le solde.
 const PRESETS = [
-  { label: "Compte courant", type: "courant", joint: false },
-  { label: "Compte commun", type: "courant", joint: true },
-  { label: "Livret A", type: "livret", joint: false },
-  { label: "LDDS", type: "livret", joint: false },
-  { label: "LEP", type: "livret", joint: false },
-  { label: "PEA", type: "pea", joint: false },
-  { label: "Assurance-vie", type: "assurance_vie", joint: false },
-  { label: "PER", type: "per", joint: false },
+  { label: "Compte courant", type: "courant" },
+  { label: "Livret A", type: "livret" },
+  { label: "LDDS", type: "livret" },
+  { label: "LEP", type: "livret" },
+  { label: "PEA", type: "pea" },
+  { label: "Assurance-vie", type: "assurance_vie" },
+  { label: "PER", type: "per" },
+  { label: "Autre", type: "autre" },
 ];
 
 const errorText = (e: unknown) => {
@@ -22,12 +22,15 @@ const errorText = (e: unknown) => {
 };
 const toNumber = (s: string) => Number(s.replace(/\s/g, "").replace(",", ".") || 0);
 
+type Run = (f: () => Promise<unknown>) => Promise<boolean>;
+const holderIds = (a: Account) => a.holders.map((h) => h.person_id);
+
 export default function Household() {
   const [tick, setTick] = useState(0);
   const persons = useFetch(api.persons, [tick]);
   const accounts = useFetch(api.accounts, [tick]);
   const [err, setErr] = useState<string | null>(null);
-  const run = async (f: () => Promise<unknown>) => {
+  const run: Run = async (f) => {
     setErr(null);
     try { await f(); } catch (e) { setErr(errorText(e)); return false; }
     setTick((n) => n + 1);
@@ -37,143 +40,164 @@ export default function Household() {
 
   if (persons.error || accounts.error) return <ErrorState error={persons.error ?? accounts.error!} what="le foyer" onRetry={() => location.reload()} />;
   if (!persons.data || !accounts.data) return <LoadingState />;
+  const orphans = accounts.data.filter((a) => !a.holders.length);
 
   return (
     <>
       <div className="page-head">
         <div>
           <h1>Personnes et comptes</h1>
-          <div className="sub">Les personnes du foyer, leurs comptes, et qui détient quoi.</div>
+          <div className="sub">Chaque personne et ses comptes. Un compte commun apparaît chez chacun de ses titulaires.</div>
         </div>
       </div>
       {err && <div className="notice" role="alert"><span>{err}</span></div>}
-      <Persons persons={persons.data} accounts={accounts.data} run={run} />
-      <AddAccount persons={persons.data} run={run} />
-      <Accounts persons={persons.data} accounts={accounts.data} run={run} />
+      {persons.data.map((p) => <PersonCard key={p.id} person={p} persons={persons.data!} accounts={accounts.data!} run={run} />)}
+      {!!orphans.length && (
+        <div className="card mb-16">
+          <h2>Sans titulaire <span className="sub">{orphans.length} compte(s)</span></h2>
+          {orphans.map((a) => <AccountRow key={`${a.id}-${a.balance}`} account={a} run={run} persons={persons.data!} />)}
+        </div>
+      )}
+      <AddPerson first={!persons.data.length} run={run} />
     </>
   );
 }
 
-type Run = (f: () => Promise<unknown>) => Promise<boolean>;
-
-function Persons({ persons, accounts, run }: { persons: Person[]; accounts: Account[]; run: Run }) {
+function AddPerson({ first, run }: { first: boolean; run: Run }) {
   const [name, setName] = useState("");
-  const add = async () => { if (name.trim() && (await run(() => api.addPerson(name)))) setName(""); };
-  const remove = (p: Person) => {
-    const n = accounts.filter((a) => a.holders.some((h) => h.person_id === p.id)).length;
-    const note = n ? ` Ses ${n} compte(s) sont conservés ; les parts sont réparties entre les autres titulaires.` : "";
-    if (window.confirm(`Supprimer ${p.name} ?${note}`)) run(() => api.deletePerson(p.id));
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (name.trim() && (await run(() => api.addPerson(name)))) setName("");
+  };
+  return (
+    <form className="card mb-16" onSubmit={add}>
+      <h2>{first ? "Qui fait partie du foyer ?" : "Ajouter une personne"}</h2>
+      <div className="line gap-8">
+        <input placeholder="Prénom" value={name} maxLength={31} onChange={(e) => setName(e.target.value)} aria-label="Nouvelle personne" />
+        <button type="submit" className="primary" disabled={!name.trim()}>Ajouter</button>
+      </div>
+      <p className="explain">Le nom sert aussi à reconnaître les virements entre vous : utilisez celui qui figure dans les libellés bancaires.</p>
+    </form>
+  );
+}
+
+function PersonCard({ person, persons, accounts, run }: { person: Person; persons: Person[]; accounts: Account[]; run: Run }) {
+  const [preset, setPreset] = useState<(typeof PRESETS)[number] | null>(null);
+  const mine = accounts.filter((a) => holderIds(a).includes(person.id));
+  const others = accounts.filter((a) => !holderIds(a).includes(person.id));
+  const remove = () => {
+    const note = mine.length ? ` Ses ${mine.length} compte(s) sont conservés.` : "";
+    if (window.confirm(`Supprimer ${person.name} ?${note}`)) run(() => api.deletePerson(person.id));
   };
   return (
     <div className="card mb-16">
-      <h2>Personnes</h2>
-      {!persons.length && <p className="explain mt-0">Commencez par ajouter les personnes du foyer (une seule suffit).</p>}
-      <div className="stack">
-        {persons.map((p) => (
-          <div key={p.id} className="line gap-8">
-            <input defaultValue={p.name} aria-label={`Nom de ${p.name}`} maxLength={31}
-              onBlur={async (e) => {
-                const field = e.currentTarget;
-                if (field.value.trim() !== p.name && !(await run(() => api.updatePerson(p.id, field.value, p.email ?? "")))) field.value = p.name;
-              }} />
-            <button className="ghost" onClick={() => remove(p)}>Supprimer</button>
-          </div>
-        ))}
-        <form className="line gap-8" onSubmit={(e) => { e.preventDefault(); add(); }}>
-          <input placeholder="Prénom" value={name} maxLength={31} onChange={(e) => setName(e.target.value)} aria-label="Nouvelle personne" />
-          <button type="submit" className="primary" disabled={!name.trim()}>Ajouter</button>
-        </form>
+      <div className="line gap-8">
+        <input defaultValue={person.name} aria-label={`Nom de ${person.name}`} maxLength={31}
+          onBlur={async (e) => {
+            const field = e.currentTarget;
+            if (field.value.trim() !== person.name && !(await run(() => api.updatePerson(person.id, field.value, person.email ?? "")))) field.value = person.name;
+          }} />
+        <button className="ghost" onClick={remove}>Supprimer la personne</button>
       </div>
-      {!!persons.length && <p className="explain">Le nom sert aussi à reconnaître les virements entre vous : utilisez celui qui figure dans les libellés bancaires.</p>}
+
+      {mine.map((a) => <AccountRow key={`${a.id}-${a.balance}`} account={a} person={person} persons={persons} run={run} />)}
+
+      <div className="acct-meta mt-12 mb-6">Ajouter un compte à {person.name}</div>
+      <div className="chips">
+        {PRESETS.map((x) => (
+          <button type="button" key={x.label} className={preset?.label === x.label ? "chip on" : "chip"}
+            aria-pressed={preset?.label === x.label} onClick={() => setPreset(x)}>+ {x.label}</button>
+        ))}
+      </div>
+      {preset && <NewAccount key={preset.label} preset={preset} person={person} persons={persons} run={run} close={() => setPreset(null)} />}
+
+      {!!others.length && (
+        <select className="mt-10" value="" aria-label={`Rattacher un compte existant à ${person.name}`}
+          onChange={(e) => {
+            const a = others.find((x) => x.id === Number(e.target.value));
+            if (a) run(() => api.setHolders(a.id, [...holderIds(a), person.id]));
+          }}>
+          <option value="" disabled>Rattacher un compte déjà créé…</option>
+          {others.map((a) => <option key={a.id} value={a.id}>{pretty(a.name)}{a.holders.length ? ` (${a.holders.map((h) => h.name).join(", ")})` : ""}</option>)}
+        </select>
+      )}
     </div>
   );
 }
 
-function Holders({ persons, value, onChange }: { persons: Person[]; value: number[]; onChange: (v: number[]) => void }) {
-  return (
-    <div className="toolbar mb-0">
-      {persons.map((p) => (
-        <label key={p.id} className="inline-check">
-          <input type="checkbox" checked={value.includes(p.id)}
-            onChange={() => onChange(value.includes(p.id) ? value.filter((x) => x !== p.id) : [...value, p.id])} />{p.name}
-        </label>
-      ))}
-    </div>
-  );
-}
-
-function AddAccount({ persons, run }: { persons: Person[]; run: Run }) {
-  const [form, setForm] = useState({ name: "", type: "courant", institution: "", balance: "" });
-  const [picked, setPicked] = useState<number[] | null>(null);
-  const holders = picked ?? (persons.length === 1 ? [persons[0].id] : []);
-  const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
-  const preset = (p: (typeof PRESETS)[number]) => {
-    setForm((f) => ({ ...f, name: p.label, type: p.type }));
-    if (p.joint) setPicked(persons.map((x) => x.id));
-  };
-  const balance = toNumber(form.balance);
+function NewAccount({ preset, person, persons, run, close }: {
+  preset: (typeof PRESETS)[number]; person: Person; persons: Person[]; run: Run; close: () => void }) {
+  const [name, setName] = useState(preset.type === "autre" ? "" : preset.label);
+  const [balance, setBalance] = useState("");
+  const [institution, setInstitution] = useState("");
+  const [type, setType] = useState(preset.type);
+  const [shared, setShared] = useState<number[]>([]);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (await run(() => api.addAccount({ name: form.name, type: form.type, institution: form.institution, balance, holders }))) {
-      setForm({ name: "", type: "courant", institution: "", balance: "" });
-      setPicked(null);
-    }
+    if (await run(() => api.addAccount({ name, type, institution, balance: toNumber(balance), holders: [person.id, ...shared] }))) close();
   };
   return (
-    <form className="card mb-16" onSubmit={submit}>
-      <h2>Ajouter un compte <span className="sub">saisi à la main, sans connexion bancaire</span></h2>
-      <div className="stack">
-        <div className="chips">
-          {PRESETS.map((p) => <button type="button" key={p.label} className="chip" onClick={() => preset(p)}>{p.label}</button>)}
-        </div>
-        <input placeholder="Nom du compte" value={form.name} onChange={(e) => set("name", e.target.value)} aria-label="Nom du compte" />
-        <select value={form.type} onChange={(e) => set("type", e.target.value)} aria-label="Type de compte">
+    <form className="stack mt-10" onSubmit={submit}>
+      <input autoFocus inputMode="decimal" placeholder="Solde actuel (€)" value={balance} onChange={(e) => setBalance(e.target.value)} aria-label="Solde actuel" />
+      <input placeholder="Nom du compte" value={name} onChange={(e) => setName(e.target.value)} aria-label="Nom du compte" />
+      {preset.type === "autre" && (
+        <select value={type} onChange={(e) => setType(e.target.value)} aria-label="Type de compte">
           {Object.entries(ACCOUNT_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
-        <input placeholder="Banque ou établissement (facultatif)" value={form.institution} onChange={(e) => set("institution", e.target.value)} aria-label="Établissement" />
-        <input inputMode="decimal" placeholder="Solde actuel (€)" value={form.balance} onChange={(e) => set("balance", e.target.value)} aria-label="Solde actuel" />
-        {persons.length ? <><div className="acct-meta">Titulaire(s)</div><Holders persons={persons} value={holders} onChange={setPicked} /></>
-          : <div className="acct-meta">Ajoutez d'abord une personne pour rattacher le compte.</div>}
-        <div><button type="submit" className="primary" disabled={!form.name.trim() || Number.isNaN(balance) || (!!persons.length && !holders.length)}>Ajouter le compte</button></div>
+      )}
+      <input placeholder="Banque (facultatif)" value={institution} onChange={(e) => setInstitution(e.target.value)} aria-label="Banque" />
+      {persons.length > 1 && (
+        <div className="toolbar mb-0">
+          <span className="acct-meta">Compte commun avec :</span>
+          {persons.filter((p) => p.id !== person.id).map((p) => (
+            <label key={p.id} className="inline-check">
+              <input type="checkbox" checked={shared.includes(p.id)}
+                onChange={() => setShared((v) => (v.includes(p.id) ? v.filter((x) => x !== p.id) : [...v, p.id]))} />{p.name}
+            </label>
+          ))}
+        </div>
+      )}
+      <div className="line gap-6">
+        <button type="submit" className="primary" disabled={!name.trim() || Number.isNaN(toNumber(balance))}>Ajouter le compte</button>
+        <button type="button" className="ghost" onClick={close}>Annuler</button>
       </div>
     </form>
   );
 }
 
-function Accounts({ persons, accounts, run }: { persons: Person[]; accounts: Account[]; run: Run }) {
-  if (!accounts.length) return <div className="card"><div className="empty">Aucun compte pour l'instant.</div></div>;
+/** Une ligne de compte, dans la carte d'une personne (`person`) ou dans « Sans titulaire ». */
+function AccountRow({ account: a, person, persons, run }: { account: Account; person?: Person; persons: Person[]; run: Run }) {
+  const manual = a.source === "manuel";
+  const co = a.holders.filter((h) => h.person_id !== person?.id).map((h) => h.name);
   return (
-    <div className="card">
-      <h2>Comptes <span className="sub">{accounts.length}</span></h2>
-      {accounts.map((a) => {
-        const manual = a.source === "manuel";
-        const held = a.holders.map((h) => h.person_id);
-        return (
-          <section key={`${a.id}-${a.balance}`} className="bank-session">
-            <div className="line ai-flex-start">
-              <div>
-                <b className="fs-15">{pretty(a.name)}</b>
-                <div className="acct-meta mt-2">{ACCOUNT_TYPES[a.type] ?? a.type}{a.institution ? ` · ${a.institution}` : ""} · {manual ? "saisi à la main" : "synchronisé avec la banque"}</div>
-              </div>
-              <b>{money(a.balance)}</b>
-            </div>
-            {!!persons.length && (
-              <Holders persons={persons} value={held}
-                onChange={(ids) => run(() => api.setHolders(a.id, ids))} />
-            )}
-            {manual && (
-              <div className="line gap-8 mt-6">
-                <input inputMode="decimal" defaultValue={a.balance ?? ""} aria-label={`Solde de ${a.name}`}
-                  onBlur={(e) => {
-                    const v = toNumber(e.target.value);
-                    if (!Number.isNaN(v) && v !== Number(a.balance)) run(() => api.setBalance(a.id, v));
-                  }} />
-                <button className="ghost" onClick={() => window.confirm(`Supprimer « ${a.name} » et son historique ?`) && run(() => api.deleteAccount(a.id))}>Supprimer</button>
-              </div>
-            )}
-          </section>
-        );
-      })}
-    </div>
+    <section className="bank-session">
+      <div className="line ai-flex-start">
+        <div>
+          <b className="fs-15">{pretty(a.name)}</b>
+          <div className="acct-meta mt-2">
+            {ACCOUNT_TYPES[a.type] ?? a.type}{a.institution ? ` · ${a.institution}` : ""}{person && co.length ? ` · commun avec ${co.join(", ")}` : ""} · {manual ? "saisi à la main" : "synchronisé avec la banque"}
+          </div>
+        </div>
+        <b>{money(a.balance)}</b>
+      </div>
+      <div className="line gap-8 mt-6">
+        {manual && (
+          <input inputMode="decimal" defaultValue={a.balance ?? ""} aria-label={`Solde de ${a.name}`}
+            onBlur={(e) => {
+              const v = toNumber(e.target.value);
+              if (!Number.isNaN(v) && v !== Number(a.balance)) run(() => api.setBalance(a.id, v));
+            }} />
+        )}
+        {person
+          ? <button className="ghost" onClick={() => run(() => api.setHolders(a.id, holderIds(a).filter((x) => x !== person.id)))}>Détacher</button>
+          : !!persons.length && (
+            <select value="" aria-label={`Titulaire de ${a.name}`} onChange={(e) => run(() => api.setHolders(a.id, [Number(e.target.value)]))}>
+              <option value="" disabled>Rattacher à…</option>
+              {persons.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          )}
+        {manual && <button className="ghost" onClick={() => window.confirm(`Supprimer « ${a.name} » et son historique ?`) && run(() => api.deleteAccount(a.id))}>Supprimer</button>}
+      </div>
+    </section>
   );
 }

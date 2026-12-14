@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useFetch } from "../useFetch";
 import { usePerson } from "../person";
@@ -54,6 +55,7 @@ export default function Accounts() {
     <>
       <h1 className="sr">Comptes et flux</h1>
       <BigNumber value={total} label={`${data.length} compte(s) suivi(s) · ${person === -1 ? "foyer (compte commun)" : person ? "comptes personnels" : "tous les comptes"}`} size="md" />
+      <div className="toolbar jc-center"><Link to="/foyer" className="btn primary">+ Ajouter un compte</Link></div>
       <div className="view-switch">
         <Segmented fill label="Vue des comptes" value={view} onChange={pick} options={VIEWS} />
       </div>

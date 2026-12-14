@@ -16,7 +16,7 @@ On first open, the app shows the **Personnes & comptes** (people and accounts) p
 
 An account has a **type** among `courant` (checking), `livret` (savings), `pea`, `assurance_vie`, `per`, `cto`, `immobilier` (real estate), `autre` (other), and **holders** (table `account_holders`) each with a share above 0 and up to 1; the shares of an account must sum to 1 (joint account split evenly: 0.5 and 0.5).
 
-**Without a bank connection**: the **Personnes & comptes** page creates an account in one click (current, joint, savings, PEA, life insurance…), with its balance and holders; update the balance in the same place.
+**Without a bank connection**: the **Personnes & comptes** page has one card per person: tap an account type (current, savings, PEA, life insurance…), enter the balance, and it is attached. Tick another person for a joint account. Update the balance in the same place.
 
 **Bank accounts**: the easiest way is to connect the bank (step 5); the accounts then appear under **Accounts**.
 

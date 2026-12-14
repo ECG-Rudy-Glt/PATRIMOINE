@@ -16,7 +16,7 @@ La [démo en ligne](https://patrimoine-demo.gault-rudy.com) est un site à part,
 
 Un compte a un **type** parmi `courant`, `livret`, `pea`, `assurance_vie`, `per`, `cto`, `immobilier`, `autre`, et des **titulaires** (table `account_holders`) avec une quote-part de 0 (exclu) à 1 ; la somme des parts d'un compte doit valoir 1 (compte joint à parts égales : 0,5 et 0,5).
 
-**Sans connexion bancaire** : la page **Personnes & comptes** crée un compte en un clic (courant, commun, livret, PEA, assurance-vie…), avec son solde et ses titulaires ; le solde se met à jour au même endroit.
+**Sans connexion bancaire** : la page **Personnes & comptes** a une carte par personne : touchez un type de compte (courant, livret, PEA, assurance-vie…), saisissez le solde, c'est rattaché. Cochez une autre personne pour un compte commun. Le solde se met à jour au même endroit.
 
 **Comptes bancaires** : le plus simple est de connecter la banque (étape 5) ; les comptes apparaissent alors dans **Comptes**.
 
