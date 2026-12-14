@@ -36,8 +36,8 @@ jobs:
       matrix:
         include:
           - { name: Windows, os: windows-2022, bundles: "msi,nsis", target: "" }
-          - { name: macOS (Apple Silicon), os: macos-14, bundles: "dmg", target: "aarch64-apple-darwin" }
-          - { name: macOS (Intel), os: macos-14, bundles: "dmg", target: "x86_64-apple-darwin" }
+          - { name: macOS (Apple Silicon), os: macos-15, bundles: "dmg", target: "aarch64-apple-darwin" }
+          - { name: macOS (Intel), os: macos-15, bundles: "dmg", target: "x86_64-apple-darwin" }
           - { name: Linux, os: ubuntu-22.04, bundles: "appimage,deb", target: "" }
     steps:
       - uses: actions/checkout@v4.2.2
