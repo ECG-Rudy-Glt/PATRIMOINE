@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api, BankSession, WebBank, WebStart } from "../api";
 import { useFetch } from "../useFetch";
 import { date, dateTime, pretty } from "../format";
@@ -7,6 +7,8 @@ import { ErrorState, LoadingState } from "../components/ui";
 import Status, { Level } from "../components/Status";
 
 const RENEW_DAYS = 14;
+// pays couverts par Enable Banking (Espace économique européen et Royaume-Uni)
+const COUNTRIES = "AT BE BG CY CZ DE DK EE ES FI FR GB GR HR HU IE IS IT LI LT LU LV MT NL NO PL PT RO SE SI SK".split(" ");
 
 function expiry(s: BankSession): [Level, string] {
   if (s.days_left < 0) return ["critical", "Expiré"];
@@ -101,7 +103,7 @@ export default function Banks() {
       <SiteBanks persons={persons.data ?? []} />
 
       <div className="grid two">
-        <AddBank persons={persons.data ?? []} busy={busy} onStart={(bank, holders) => go("add", () => api.bankAuth(bank, holders))} />
+        <AddBank persons={persons.data ?? []} busy={busy} onStart={(bank, holders, country) => go("add", () => api.bankAuth(bank, holders, country))} />
         <div className="card">
           <h2>À savoir</h2>
           <p className="explain mt-0">
@@ -124,9 +126,10 @@ export default function Banks() {
 }
 
 function AddBank({ persons, busy, onStart }: {
-  persons: { id: number; name: string }[]; busy: string | null; onStart: (bank: string, holders: number[]) => void;
+  persons: { id: number; name: string }[]; busy: string | null; onStart: (bank: string, holders: number[], country: string) => void;
 }) {
-  const banks = useFetch(() => api.aspsps("FR"));
+  const [country, setCountry] = useState(() => navigator.language.split("-")[1]?.toUpperCase() || "FR");
+  const banks = useFetch(() => api.aspsps(country), [country]);
   const [q, setQ] = useState("");
   const [bank, setBank] = useState("");
   const [holders, setHolders] = useState<number[]>([]);
@@ -142,7 +145,10 @@ function AddBank({ persons, busy, onStart }: {
       <h2>Ajouter une banque</h2>
       {banks.error ? <div className="err p-0 ta-left">Liste des banques indisponible ({banks.error}).</div> : (
         <div className="stack">
-          <input type="search" placeholder="Rechercher une banque (ex. Crédit Mutuel)" value={q} onChange={(e) => setQ(e.target.value)} />
+          <select value={country} onChange={(e) => { setCountry(e.target.value); setBank(""); }} aria-label="Pays de la banque">
+            {COUNTRIES.map((c) => <option key={c} value={c}>{new Intl.DisplayNames(["fr"], { type: "region" }).of(c)}</option>)}
+          </select>
+          <input type="search" placeholder="Rechercher votre banque" value={q} onChange={(e) => setQ(e.target.value)} />
           <select size={6} value={bank} onChange={(e) => setBank(e.target.value)} aria-label="Banque">
             {banks.loading && <option disabled>Chargement…</option>}
             {list.map((b) => <option key={b.name} value={b.name}>{b.name}{b.beta ? " (bêta)" : ""}</option>)}
@@ -150,6 +156,7 @@ function AddBank({ persons, busy, onStart }: {
           {picked && <div className="acct-meta">Consentement maximal chez cette banque : {picked.max_days} jours.</div>}
           <div>
             <div className="acct-meta mb-6">Titulaire(s) des comptes (compte joint : cocher les deux)</div>
+            {!persons.length && <Link to="/foyer" className="acct-meta">Ajouter d'abord les personnes du foyer</Link>}
             <div className="toolbar mb-0">
               {persons.map((p) => (
                 <label key={p.id} className="inline-check">
@@ -159,7 +166,7 @@ function AddBank({ persons, busy, onStart }: {
             </div>
           </div>
           <div>
-            <button className="primary" disabled={!bank || !holders.length || !!busy} onClick={() => onStart(bank, holders)}>
+            <button className="primary" disabled={!bank || !holders.length || !!busy} onClick={() => onStart(bank, holders, country)}>
               {busy === "add" ? "Redirection vers la banque…" : "Ajouter une banque"}
             </button>
           </div>
@@ -189,6 +196,7 @@ function SiteBanks({ persons }: { persons: { id: number; name: string }[] }) {
     const t = setInterval(() => setTick((n) => n + 1), 2000);
     return () => clearInterval(t);
   }, [waiting]);
+  if (banks.data?.length === 0) return null;   // aucun connecteur de site installé
   return (
     <div className="card mb-16">
       <h2>Livrets et épargne <span className="sub">lus sur le site de la banque : la DSP2 ne donne que les comptes courants</span></h2>

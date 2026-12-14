@@ -1,5 +1,5 @@
 -- Patrimoine : données de référence génériques (catégories, barèmes, réglages par défaut).
--- Aucune donnée personnelle. Les personnes ci-dessous sont des exemples.
+-- Aucune donnée personnelle. Les personnes du foyer se créent dans l'application.
 
 --
 -- PostgreSQL database dump
@@ -39,9 +39,6 @@ INSERT INTO public.advisor_docs (kind, content, meta, updated_at) VALUES ('strat
 -- Data for Name: alert_rules; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.alert_rules (id, account_id, account_type, threshold, enabled, created_at) VALUES (1, NULL, 'courant', 200.00, true, '2026-11-06 14:21:59.538491+00');
-INSERT INTO public.alert_rules (id, account_id, account_type, threshold, enabled, created_at) VALUES (2, NULL, 'courant', 100.00, true, '2026-11-06 14:21:59.538491+00');
-INSERT INTO public.alert_rules (id, account_id, account_type, threshold, enabled, created_at) VALUES (3, NULL, 'courant', 0.00, true, '2026-11-06 14:21:59.538491+00');
 
 
 --
@@ -87,20 +84,20 @@ INSERT INTO public.category_rules (id, pattern, direction, category, priority, c
 INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (3, '^VIR.*(LIVRET|LDDS|LEP|EPARGNE|PEA|ASSURANCE VIE)', 'out', 'epargne', 10, '2026-11-06 14:21:59.355792+00');
 INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (6, '^\*|COTISATION|REMISE SERVICES|FRAIS|COMMISSION', 'any', 'frais_bancaires', 30, '2026-11-06 14:21:59.355792+00');
 INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (7, 'MAIF|MACIF|MATMUT|\mAXA\M|ALLIANZ|GROUPAMA', 'any', 'assurances', 30, '2026-11-06 14:21:59.355792+00');
-INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (8, 'BOUYGUES|FREE MOBILE|\mSFR\M|ORANGE|SOSH|RED BY SFR|SAILY', 'any', 'telecom', 30, '2026-11-06 14:21:59.355792+00');
+INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (8, 'BOUYGUES|FREE MOBILE|\mSFR\M|ORANGE|SOSH|RED BY SFR', 'any', 'telecom', 30, '2026-11-06 14:21:59.355792+00');
 INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (9, 'SPOTIFY|ANTHROPIC|APPLE\.COM|NETFLIX|DISNEY|DEEZER|CANAL\+|YOUTUBE|OPENAI|PRIME VIDEO', 'any', 'abonnements', 30, '2026-11-06 14:21:59.355792+00');
 INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (10, 'LOYER|FONCIA|NEXITY|CITYA', 'any', 'logement', 30, '2026-11-06 14:21:59.355792+00');
 INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (11, '\mEDF\M|ENGIE|TOTALENERGIES|VEOLIA|SAUR', 'any', 'energie', 30, '2026-11-06 14:21:59.355792+00');
 INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (12, 'CARREFOUR|AUCHAN|LECLERC|\mLIDL|INTERMARCHE|SUPER U|HYPER U|MONOPRIX|FRANPRIX|\mALDI|PICARD|BIOCOOP|BOULANGERIE', 'any', 'courses', 40, '2026-11-06 14:21:59.355792+00');
-INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (13, 'MAC ?DO|BURGER|KFC|BISTROT|CERVOISERIE|\mBAR\M|RESTAU|BRASSERIE|UBER ?EATS|DELIVEROO', 'any', 'restaurants', 40, '2026-11-06 14:21:59.355792+00');
+INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (13, 'MAC ?DO|BURGER|KFC|BISTROT|\mBAR\M|RESTAU|BRASSERIE|UBER ?EATS|DELIVEROO', 'any', 'restaurants', 40, '2026-11-06 14:21:59.355792+00');
 INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (14, 'AMAZON|CDISCOUNT|ALIEXPRESS|VINTED', 'any', 'achats_en_ligne', 40, '2026-11-06 14:21:59.355792+00');
 INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (15, 'MANGO|DECATHLON|INTERSPORT|ZARA|H&M|KIABI|UNIQLO|SEPHORA', 'any', 'shopping', 40, '2026-11-06 14:21:59.355792+00');
 INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (16, 'LMFR|LEROY|IKEA|CASTORAMA|BRICO', 'any', 'maison', 40, '2026-11-06 14:21:59.355792+00');
-INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (17, 'PUY DU FOU|CINE|CULTURA|FNAC|CHATEAU|MUSEE', 'any', 'loisirs', 40, '2026-11-06 14:21:59.355792+00');
-INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (18, 'KIWI\.COM|BEAUVAIS|AIRBNB|BOOKING|RYANAIR|EASYJET|WIZZ|TRANSAVIA|AIR FRANCE|HOTEL', 'any', 'voyages', 40, '2026-11-06 14:21:59.355792+00');
+INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (17, 'CINE|CULTURA|FNAC|CHATEAU|MUSEE', 'any', 'loisirs', 40, '2026-11-06 14:21:59.355792+00');
+INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (18, 'KIWI\.COM|AIRBNB|BOOKING|RYANAIR|EASYJET|WIZZ|TRANSAVIA|AIR FRANCE|HOTEL', 'any', 'voyages', 40, '2026-11-06 14:21:59.355792+00');
 INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (19, 'SNCF|\mTOTAL\M|ESSO|SHELL|PEAGE|VINCI|APRR|\mUBER\M|BLABLACAR', 'any', 'transport', 40, '2026-11-06 14:21:59.355792+00');
-INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (20, 'PHARMACIE|\mDR |DOCTEUR|MEDECIN|DENTISTE|HENNER|LABO|OPTIC', 'any', 'sante', 40, '2026-11-06 14:21:59.355792+00');
-INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (21, 'CROUS|UNIVERSITE|ECOLE', 'any', 'education', 40, '2026-11-06 14:21:59.355792+00');
+INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (20, 'PHARMACIE|\mDR |DOCTEUR|MEDECIN|DENTISTE|LABO|OPTIC', 'any', 'sante', 40, '2026-11-06 14:21:59.355792+00');
+INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (21, 'UNIVERSITE|ECOLE', 'any', 'education', 40, '2026-11-06 14:21:59.355792+00');
 INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (22, 'FONDATION|FLEURS|\mDON\M', 'any', 'cadeaux_dons', 40, '2026-11-06 14:21:59.355792+00');
 INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (23, 'RETRAIT', 'out', 'especes', 40, '2026-11-06 14:21:59.355792+00');
 INSERT INTO public.category_rules (id, pattern, direction, category, priority, created_at) VALUES (24, '.', 'out', 'divers', 99, '2026-11-06 14:21:59.355792+00');
@@ -215,7 +212,6 @@ INSERT INTO public.tax_rules (year, key, value, unit, label, source, verified) V
 -- Name: alert_rules_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.alert_rules_id_seq', 3, true);
 
 
 --
@@ -229,10 +225,6 @@ SELECT pg_catalog.setval('public.category_rules_id_seq', 44, true);
 -- PostgreSQL database dump complete
 --
 
--- Personnes de démonstration (à renommer depuis l'application ou en SQL : UPDATE persons SET name = '…').
-INSERT INTO public.persons (name) VALUES ('Alex'), ('Sam');
-
 -- Règles génériques d'exemple (à adapter à vos libellés bancaires).
 INSERT INTO public.category_rules (priority, direction, pattern, category) VALUES
-  (10, 'any', '^VIR.*(SAM|ALEX)', 'virement_interne'),
   (40, 'any', '\mGIFI\M|LEROY MERLIN|CASTORAMA|IKEA', 'maison');

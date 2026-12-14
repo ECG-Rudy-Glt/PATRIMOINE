@@ -6,30 +6,17 @@ Run `docker compose` commands from the repository folder. Some steps call the le
 
 ## 1. From the demo to your real data
 
-The [online demo](https://patrimoine-demo.gault-rudy.com) is a separate site with fictional data. Your local install starts with **no accounts and no transactions**: only two example people, *Alex* and *Sam*, exist, plus the default categories, rules and settings. There is nothing to wipe: rename the people, then add your accounts. Until an account exists, the figures show zero, which is expected.
+The [online demo](https://patrimoine-demo.gault-rudy.com) is a separate site with fictional data. Your local install starts with **no people, accounts or transactions**: only the default categories, rules and settings exist. There is nothing to wipe. Until an account exists, the figures show zero, which is expected.
 
-## 2. Create or rename the household members
+## 2. Add the household members
 
-There is no screen for this yet (only the e-mail address can be set in the app, on the **Alerts** screen). People live in the `persons` table (`id`, unique `name`, `email`). To rename:
-
-```bash
-docker compose exec postgres psql -U patrimoine -c "UPDATE persons SET name = 'Camille' WHERE id = 1;"
-docker compose exec postgres psql -U patrimoine -c "UPDATE persons SET name = 'Jordan' WHERE id = 2;"
-```
-
-To add a person (the id is assigned automatically):
-
-```bash
-docker compose exec postgres psql -U patrimoine -c "INSERT INTO persons (name, email) VALUES ('Name', 'name@example.org') RETURNING id;"
-```
-
-Living alone: rename person 1 and delete the other with `DELETE FROM persons WHERE id = 2;` (their account shares and tax profile are deleted with them; their goals and recommendations stay, with no person attached). To list: `docker compose exec postgres psql -U patrimoine -c "SELECT id, name, email FROM persons ORDER BY id;"`.
-
-If you changed `POSTGRES_USER` or `POSTGRES_DB` in `.env`, adjust `-U` (and add `-d`).
+On first open, the app shows the **Personnes & comptes** (people and accounts) page. Add one or more people; rename or delete them in the same place (their accounts are kept). Use the name that appears in your bank labels: it is how transfers between members are recognised. The e-mail address is set on the **Alerts** screen.
 
 ## 3. Add accounts, their shares and balances
 
 An account has a **type** among `courant` (checking), `livret` (savings), `pea`, `assurance_vie`, `per`, `cto`, `immobilier` (real estate), `autre` (other), and **holders** (table `account_holders`) each with a share above 0 and up to 1; the shares of an account must sum to 1 (joint account split evenly: 0.5 and 0.5).
+
+**Without a bank connection**: the **Personnes & comptes** page creates an account in one click (current, joint, savings, PEA, life insurance…), with its balance and holders; update the balance in the same place.
 
 **Bank accounts**: the easiest way is to connect the bank (step 5); the accounts then appear under **Accounts**.
 

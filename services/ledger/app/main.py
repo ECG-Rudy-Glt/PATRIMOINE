@@ -6,6 +6,7 @@ import urllib.request
 from datetime import date, datetime, timezone
 from pathlib import Path
 from decimal import Decimal
+from typing import Literal
 
 from collections import Counter
 
@@ -418,10 +419,134 @@ class PersonIn(BaseModel):
     email: str | None = None
 
 
+def _person_name(c, name: str, person_id: int | None = None) -> str:
+    """Nom non vide, unique, et utilisable comme nom de feuille Excel (rapport mensuel)."""
+    name = " ".join(name.split())
+    if not name or len(name) > 31 or any(x in name for x in "[]:*?/\\"):
+        raise HTTPException(422, "Nom requis (31 caractères maximum, sans [ ] : * ? / \\)")
+    if c.execute("SELECT 1 FROM persons WHERE lower(name) = lower(%s) AND id IS DISTINCT FROM %s", (name, person_id)).fetchone():
+        raise HTTPException(409, "Ce nom existe déjà")
+    return name
+
+
+@app.post("/persons")
+def add_person(p: PersonIn):
+    with pool.connection() as c:
+        return c.execute("INSERT INTO persons (name, email) VALUES (%s, NULLIF(%s, '')) RETURNING id, name, email",
+                         (_person_name(c, p.name), p.email)).fetchone()
+
+
 @app.put("/persons/{person_id}")
 def update_person(person_id: int, p: PersonIn):
     with pool.connection() as c:
-        c.execute("UPDATE persons SET name = %s, email = NULLIF(%s, '') WHERE id = %s", (p.name, p.email, person_id))
+        c.execute("UPDATE persons SET name = %s, email = NULLIF(%s, '') WHERE id = %s",
+                  (_person_name(c, p.name, person_id), p.email, person_id))
+    return {"ok": True}
+
+
+def equal_shares(ids: list[int]) -> dict[int, Decimal]:
+    """Parts égales à 3 décimales, le reste sur la dernière personne : la somme vaut 1."""
+    if not ids:
+        return {}
+    part = (Decimal(1) / len(ids)).quantize(Decimal("0.001"))
+    shares = {i: part for i in ids}
+    shares[ids[-1]] = Decimal(1) - part * (len(ids) - 1)
+    return shares
+
+
+def _write_holders(c, account_id: int, holders: dict):
+    if holders and abs(sum(holders.values()) - 1) > Decimal("0.001"):
+        raise HTTPException(422, "La somme des quotes-parts doit valoir 1")
+    if holders:
+        known = {r["id"] for r in c.execute("SELECT id FROM persons").fetchall()}
+        if not set(holders) <= known:
+            raise HTTPException(422, "Titulaire inconnu")
+    c.execute("DELETE FROM account_holders WHERE account_id = %s", (account_id,))
+    for pid, share in holders.items():
+        c.execute("INSERT INTO account_holders VALUES (%s,%s,%s)", (account_id, pid, share))
+
+
+@app.delete("/persons/{person_id}")
+def delete_person(person_id: int):
+    """Les comptes restent : leurs parts sont réparties entre les titulaires restants."""
+    with pool.connection() as c:
+        shared = c.execute("SELECT account_id FROM account_holders WHERE person_id = %s", (person_id,)).fetchall()
+        if not c.execute("DELETE FROM persons WHERE id = %s RETURNING id", (person_id,)).fetchone():
+            raise HTTPException(404, "Personne inconnue")
+        for r in shared:
+            rest = [h["person_id"] for h in c.execute(
+                "SELECT person_id FROM account_holders WHERE account_id = %s ORDER BY person_id", (r["account_id"],)).fetchall()]
+            _write_holders(c, r["account_id"], equal_shares(rest))
+        # titulaires mémorisés des connexions bancaires (appliqués aux prochains comptes découverts)
+        for table, key in (("bank_sessions", "session_id"), ("bank_web_sessions", "bank")):
+            for r in c.execute(f"SELECT {key} AS k, holders FROM {table}").fetchall():
+                if str(person_id) in (r["holders"] or {}):
+                    rest = sorted(int(i) for i in r["holders"] if int(i) != person_id)
+                    c.execute(f"UPDATE {table} SET holders = %s WHERE {key} = %s",
+                              (Jsonb({str(i): float(v) for i, v in equal_shares(rest).items()}), r["k"]))
+    return {"ok": True}
+
+
+# ─── Comptes saisis à la main (livrets, épargne, placements… sans connexion bancaire) ────────────────
+
+class NewAccountIn(BaseModel):
+    name: str
+    type: Literal["courant", "livret", "pea", "assurance_vie", "per", "cto", "immobilier", "autre"]
+    institution: str | None = None
+    balance: Decimal = Decimal(0)
+    holders: list[int] = []
+
+
+class BalanceIn(BaseModel):
+    balance: Decimal
+
+
+def _set_balance(c, account_id: int, balance: Decimal):
+    c.execute("""INSERT INTO valuations (account_id, day, balance) VALUES (%s, current_date, %s)
+                 ON CONFLICT (account_id, day) DO UPDATE SET balance = EXCLUDED.balance, estimated = FALSE""",
+              (account_id, balance))
+    c.execute("UPDATE accounts SET last_sync_at = now() WHERE id = %s", (account_id,))
+
+
+def _manual(c, account_id: int):
+    acc = c.execute("SELECT source FROM accounts WHERE id = %s", (account_id,)).fetchone()
+    if not acc:
+        raise HTTPException(404, "Compte introuvable")
+    if acc["source"] != "manuel":
+        raise HTTPException(422, "Compte synchronisé avec la banque : il se gère depuis l'écran Banques")
+
+
+@app.post("/accounts")
+def add_account(a: NewAccountIn):
+    name = a.name.strip()
+    if not name:
+        raise HTTPException(422, "Nom du compte requis")
+    with pool.connection() as c:
+        acc_id = c.execute(
+            """INSERT INTO accounts (external_id, source, institution, name, type)
+               VALUES ('manuel:' || gen_random_uuid(), 'manuel', NULLIF(%s, ''), %s, %s) RETURNING id""",
+            ((a.institution or "").strip(), name, a.type)).fetchone()["id"]
+        _write_holders(c, acc_id, equal_shares(sorted(set(a.holders))))
+        _set_balance(c, acc_id, a.balance)
+    return {"id": acc_id}
+
+
+@app.post("/accounts/{account_id}/balance")
+def set_balance(account_id: int, body: BalanceIn):
+    with pool.connection() as c:
+        _manual(c, account_id)
+        _set_balance(c, account_id, body.balance)
+    return {"ok": True}
+
+
+@app.delete("/accounts/{account_id}")
+def delete_account(account_id: int):
+    """Comptes saisis à la main seulement : un compte bancaire serait recréé à la synchro suivante."""
+    with pool.connection() as c:
+        _manual(c, account_id)
+        for table in ("transactions", "valuations", "positions"):   # sans ON DELETE CASCADE
+            c.execute(f"DELETE FROM {table} WHERE account_id = %s", (account_id,))
+        c.execute("DELETE FROM accounts WHERE id = %s", (account_id,))
     return {"ok": True}
 
 
@@ -431,12 +556,8 @@ class HoldersIn(BaseModel):
 
 @app.put("/accounts/{account_id}/holders")
 def set_holders(account_id: int, body: HoldersIn):
-    if body.holders and sum(body.holders.values()) != 1:
-        raise HTTPException(422, "La somme des quotes-parts doit valoir 1")
     with pool.connection() as c:
-        c.execute("DELETE FROM account_holders WHERE account_id = %s", (account_id,))
-        for pid, share in body.holders.items():
-            c.execute("INSERT INTO account_holders VALUES (%s,%s,%s)", (account_id, pid, share))
+        _write_holders(c, account_id, body.holders)
     return {"ok": True}
 
 

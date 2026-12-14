@@ -144,7 +144,7 @@ function MonthlyReports() {
         <div className="grow-320">
           <div className="goal-name">Rapport mensuel — situation financière complète</div>
           <div className="acct-meta">
-            Un classeur Excel par mois : synthèse, Alex, Sam, compte commun, évolution de chaque compte (graphes par classe),
+            Un classeur Excel par mois : synthèse, une feuille par personne, compte commun, évolution de chaque compte (graphes par classe),
             dépenses à éviter, conseils de l'IA, objectifs et opérations. Généré automatiquement le 1er de chaque mois.
           </div>
         </div>

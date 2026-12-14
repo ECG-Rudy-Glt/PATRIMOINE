@@ -1,4 +1,4 @@
-"""Rapport mensuel : classeur Excel « situation financière » de Alex, d'Sam et du foyer.
+"""Rapport mensuel : classeur Excel « situation financière » de chaque membre et du foyer.
 
 Un classeur par mois (CronJob `monthly-report` le 1er à 08:00, ou bouton « Générer maintenant » de la page Export) :
 synthèse, une feuille par personne, le compte commun, l'évolution de chaque compte (graphes séparés par classe pour que
@@ -18,6 +18,7 @@ from datetime import date, datetime
 from email.message import EmailMessage
 
 import httpx
+from openpyxl.utils import get_column_letter
 from openpyxl import Workbook
 from openpyxl.chart import AreaChart, BarChart, DoughnutChart, LineChart, Reference
 from openpyxl.chart.label import DataLabelList
@@ -258,7 +259,7 @@ def sheet_person(wb, d: dict, pid: int):
 def sheet_synthese(wb, d: dict):
     ws = wb.active
     ws.title = "Synthèse"
-    title(ws, f"Situation financière — {fr_month(d['generated'])}", f"Généré le {d['generated']:%d/%m/%Y à %H:%M}. Alex, Sam et le compte commun.")
+    title(ws, f"Situation financière — {fr_month(d['generated'])}", f"Généré le {d['generated']:%d/%m/%Y à %H:%M}. Chaque membre et le compte commun.")
     widths(ws, {"A": 36, "B": 18, "C": 18, "D": 18, "E": 18, "F": 18})
     r = section(ws, 4, "Patrimoine par personne")
     rows = []
@@ -269,7 +270,7 @@ def sheet_synthese(wb, d: dict):
     commun = d["commun"]
     foyer = next((a for a in d["accounts"] if len(a["holders"]) > 1), None)
     if foyer:
-        rows.append(["Compte commun (part de chacun incluse ci-dessus à 50 %)", f(foyer["balance"]), 0, f(foyer["balance"]), 0, 0])
+        rows.append(["Compte commun (parts des titulaires incluses ci-dessus)", f(foyer["balance"]), 0, f(foyer["balance"]), 0, 0])
     first, lastr = table(ws, r, ["", "Total", "Variation 30 j", CLASS["courant"], CLASS["livret"], CLASS["placements"]], rows, money_cols=(1, 2, 3, 4, 5))
     for rr in range(first, lastr + 1):
         ws.cell(rr, 3).number_format = '+#,##0 "€";-#,##0 "€"'
@@ -292,7 +293,8 @@ def sheet_synthese(wb, d: dict):
     r = section(ws, r, "Compte commun : versez-vous assez ?")
     a = commun.get("avg")
     if a:
-        kp = [("Versements moyens par mois (3 derniers mois civils)", a["versements"]), ("   dont Alex", a["alex"]), ("   dont Sam", a["sam"]),
+        kp = [("Versements moyens par mois (3 derniers mois civils)", a["versements"]),
+              *[(f"   dont {p['name']}", a["par"].get(str(p["id"]), 0)) for p in commun.get("persons", [])],
               ("Charges moyennes du compte commun par mois", a["charges"]), ("Marge moyenne par mois", a["marge"])]
         for k, v in kp:
             ws.cell(r, 1, k).font = Font(bold=True)
@@ -330,18 +332,22 @@ def sheet_synthese(wb, d: dict):
 def sheet_foyer(wb, d: dict):
     ws = wb.create_sheet("Compte commun")
     title(ws, "Compte commun — verse-t-on assez ?", "Versements reçus de chacun et charges payées, par mois civil (hors virements internes). Calcul sur les opérations réelles.")
-    widths(ws, {"A": 16, "B": 16, "C": 16, "D": 16, "E": 16, "F": 16, "G": 18})
+    membres = d["commun"].get("persons", [])
+    n = len(membres)
+    widths(ws, {get_column_letter(i): 18 for i in range(1, n + 6)})
     months = d["commun"].get("months", [])
-    rows = [[m["month"], m["alex"], m["sam"], m["versements"], m["charges"], m["marge"], m["autres_entrees"]] for m in months]
-    first, lastr = table(ws, 4, ["Mois", "Alex", "Sam", "Versements", "Charges", "Marge", "Autres entrées (ponctuelles)"], rows, money_cols=(1, 2, 3, 4, 5, 6))
-    if rows:
+    rows = [[m["month"], *[m["par"].get(str(p["id"]), 0) for p in membres], m["versements"], m["charges"], m["marge"], m["autres_entrees"]]
+            for m in months]
+    first, lastr = table(ws, 4, ["Mois", *[p["name"] for p in membres], "Versements", "Charges", "Marge", "Autres entrées (ponctuelles)"],
+                         rows, money_cols=tuple(range(1, n + 5)))
+    if rows and membres:
         bar = style(BarChart(), 18, 9)
         bar.type, bar.grouping, bar.overlap = "col", "stacked", 100
-        bar.title = "Versements (Alex + Sam) et charges du compte commun"
-        bar.add_data(ref(ws, 2, first - 1, lastr, 3), titles_from_data=True)
+        bar.title = "Versements et charges du compte commun"
+        bar.add_data(ref(ws, 2, first - 1, lastr, n + 1), titles_from_data=True)
         bar.set_categories(ref(ws, 1, first, lastr))
         ln = LineChart()
-        ln.add_data(ref(ws, 5, first - 1, lastr), titles_from_data=True)
+        ln.add_data(ref(ws, n + 3, first - 1, lastr), titles_from_data=True)
         ln.series[0].graphicalProperties.line.solidFill = "E34948"
         ln.series[0].graphicalProperties.line.width = 28000
         bar += ln

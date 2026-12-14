@@ -114,7 +114,7 @@ export default function Advice() {
         <details>
           <summary className="sub">Notes de marché et hypothèses utilisées (modifiables)</summary>
           <div className="stack gap-10 mt-8">
-            {([["notes_marche", "Notes de marché (taux, fiscalité, frais, règles), datées", 10], ["hypotheses", "Hypothèses chiffrées (JSON : versements, hausse de salaire, taux du prêt, hors application…)", 8]] as const).map(([kind, label, rows]) => (
+            {([["notes_marche", "Notes de marché (taux, fiscalité, frais, règles), datées", 10], ["hypotheses", "Hypothèses facultatives (JSON : hors_appli, abonnements_remplaces, taux_livret_a, taux_lep)", 8]] as const).map(([kind, label, rows]) => (
               <div key={kind} className="stack gap-4">
                 <div className="kpi-label">{label}</div>
                 <textarea rows={rows} value={notesDraft[kind] ?? docs.data?.[kind]?.content ?? ""}

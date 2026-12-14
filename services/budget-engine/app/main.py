@@ -237,7 +237,7 @@ _PREFIX = re.compile(r"^(VIREMENT|VIR|PRLV|TRANSFERT)( INST| SEPA)?( DE | A | VE
 
 def counterpart(label: str | None) -> str:
     """Nom lisible de l'autre côté d'un virement, tiré du libellé bancaire :
-    « VIR INST MARTIN ALEX N2 » -> « MARTIN ALEX N2 » ; références, dates et mentions répétées retirées."""
+    « VIR INST DUPONT CAMILLE » -> « DUPONT CAMILLE » ; références, dates et mentions répétées retirées."""
     s = _REF.sub(" ", label or "")
     s = _PREFIX.sub("", s.strip())
     s = re.split(r"\s(VIR\b|VIREMENT)", s, maxsplit=1)[0]
@@ -558,52 +558,55 @@ def avoidable(person: int | None = None, days: int = 90):
 
 @app.get("/budget/commun")
 def commun(months: int = 6):
-    """Compte commun : versements reçus de chacun et charges payées, par mois civil, pour répondre à une seule question :
-    verse-t-on assez ? Le versant « Alex » / « Sam » est reconnu au libellé du virement reçu (les versements sont classés
-    « virements internes » : le calcul d'effort par catégorie les ignore). Les virements ponctuels hors versements
-    (remboursement d'un trajet, retour de fonds…) sont comptés à part."""
+    """Compte commun : versements reçus de chaque membre et charges payées, par mois civil, pour répondre à une seule
+    question : verse-t-on assez ? Un versement est un virement reçu dont le libellé porte le nom d'un membre (les
+    versements sont classés « virements internes » : le calcul d'effort par catégorie les ignore). Les autres entrées
+    (remboursement, retour de fonds…) sont comptées à part. Les montants par membre sont indexés par identifiant."""
     with pool.connection() as c:
-        accs = c.execute("SELECT account_id FROM account_weights(-1)").fetchall()
-        ids = [a["account_id"] for a in accs]
+        persons = c.execute("SELECT id, name FROM persons ORDER BY id").fetchall()
+        ids = [a["account_id"] for a in c.execute("SELECT account_id FROM account_weights(-1)").fetchall()]
         if not ids:
-            return {"months": [], "avg": None}
+            return {"persons": persons, "months": [], "avg": None}
         rows = c.execute(
-            """SELECT to_char(date_trunc('month', booked_on), 'YYYY-MM') AS month,
-                      COALESCE(sum(amount) FILTER (WHERE amount > 0 AND amount < 2000 AND label ~* 'MARTIN ALEX|COMMUN'), 0) AS alex,
-                      COALESCE(sum(amount) FILTER (WHERE amount > 0 AND amount < 2000 AND label ~* 'SAM'), 0) AS sam,
-                      COALESCE(sum(amount) FILTER (WHERE amount > 0 AND NOT ((amount < 2000 AND label ~* 'ALEX|COMMUN|SAM'))), 0) AS autres_entrees,
-                      COALESCE(-sum(amount) FILTER (WHERE amount < 0 AND COALESCE(category, '') <> 'virement_interne'), 0) AS charges,
-                      COALESCE(-sum(amount) FILTER (WHERE amount < 0 AND category = 'virement_interne'), 0) AS virements_sortants
-               FROM transactions WHERE account_id = ANY(%s)
-                 AND booked_on >= date_trunc('month', current_date) - make_interval(months => %s)
-                 AND booked_on < date_trunc('month', current_date)
-               GROUP BY 1 ORDER BY 1""", (ids, months)).fetchall()
-        cur = c.execute(
-            """SELECT COALESCE(sum(amount) FILTER (WHERE amount > 0 AND amount < 2000 AND label ~* 'MARTIN ALEX|COMMUN'), 0) AS alex,
-                      COALESCE(sum(amount) FILTER (WHERE amount > 0 AND amount < 2000 AND label ~* 'SAM'), 0) AS sam,
-                      COALESCE(-sum(amount) FILTER (WHERE amount < 0 AND COALESCE(category, '') <> 'virement_interne'), 0) AS charges
-               FROM transactions WHERE account_id = ANY(%s) AND booked_on >= date_trunc('month', current_date)""", (ids,)).fetchone()
-    out = []
+            """SELECT to_char(date_trunc('month', t.booked_on), 'YYYY-MM') AS month,
+                      CASE WHEN t.amount > 0 AND t.label ~* member_re() THEN
+                        (SELECT p.id FROM persons p WHERE t.label ~* ('\\m' || name_re(p.name) || '\\M') ORDER BY p.id LIMIT 1)
+                      END AS who,
+                      COALESCE(sum(t.amount) FILTER (WHERE t.amount > 0), 0) AS entrees,
+                      COALESCE(-sum(t.amount) FILTER (WHERE t.amount < 0 AND COALESCE(t.category, '') <> 'virement_interne'), 0) AS charges
+               FROM transactions t WHERE t.account_id = ANY(%s)
+                 AND t.booked_on >= date_trunc('month', current_date) - make_interval(months => %s)
+               GROUP BY 1, 2 ORDER BY 1""", (ids, months)).fetchall()
+        current = c.execute("SELECT to_char(current_date, 'YYYY-MM') AS m").fetchone()["m"]
+    by_month: dict[str, dict] = {}
     for r in rows:
-        total = float(r["alex"]) + float(r["sam"])
-        out.append({"month": r["month"], "alex": float(r["alex"]), "sam": float(r["sam"]), "autres_entrees": float(r["autres_entrees"]),
-                    "versements": total, "charges": float(r["charges"]), "marge": round(total - float(r["charges"]), 2)})
+        m = by_month.setdefault(r["month"], {"month": r["month"], "par": {str(p["id"]): 0.0 for p in persons},
+                                             "autres_entrees": 0.0, "charges": 0.0})
+        m["charges"] += float(r["charges"])
+        if r["who"] is None:
+            m["autres_entrees"] += float(r["entrees"])
+        else:
+            m["par"][str(r["who"])] += float(r["entrees"])
+    for m in by_month.values():
+        m["versements"] = round(sum(m["par"].values()), 2)
+        m["marge"] = round(m["versements"] - m["charges"], 2)
+    cur = by_month.pop(current, None)
+    out = list(by_month.values())
     full = out[-3:]   # moyenne sur les trois derniers mois civils complets
     avg = None
     if full:
         n = len(full)
-        avg = {"mois": n, "alex": round(sum(m["alex"] for m in full) / n, 2), "sam": round(sum(m["sam"] for m in full) / n, 2),
-               "versements": round(sum(m["versements"] for m in full) / n, 2), "charges": round(sum(m["charges"] for m in full) / n, 2),
-               "marge": round(sum(m["marge"] for m in full) / n, 2)}
+        avg = {"mois": n, "par": {k: round(sum(m["par"][k] for m in full) / n, 2) for k in full[0]["par"]},
+               **{k: round(sum(m[k] for m in full) / n, 2) for k in ("versements", "charges", "marge")}}
         avg["couverture_pct"] = round(100 * avg["versements"] / avg["charges"], 0) if avg["charges"] else None
-    return {"months": out, "avg": avg,
-            "mois_en_cours": {"alex": float(cur["alex"]), "sam": float(cur["sam"]), "charges": float(cur["charges"])},
-            "note": "Charges = dépenses du compte commun hors virements internes. Versements reconnus au libellé (Alex / Sam)."}
+    return {"persons": persons, "months": out, "avg": avg,
+            "mois_en_cours": {"par": cur["par"] if cur else {}, "charges": cur["charges"] if cur else 0.0},
+            "note": "Charges = dépenses du compte commun hors virements internes. Versements reconnus au nom du membre dans le libellé."}
 
 
 # --- Dépenses partagées : qui doit quoi à qui ---
 
-SHARED_KEYWORDS = r"KIWI|RINAS|DISCOVERCARS|BILLET|AIRBNB|BOOKING|AIR FRANCE|SNCF|HOTEL|EASYJET|RYANAIR|LOCATION"
+SHARED_KEYWORDS = r"BILLET|AIRBNB|BOOKING|AIR FRANCE|SNCF|HOTEL|EASYJET|RYANAIR|LOCATION"
 
 
 class SharedIn(BaseModel):
@@ -643,7 +646,7 @@ def shared(days: int = 150):
                 WHERE t.booked_on > current_date - %s AND {_owner_sql()} IS NOT NULL
                   AND NOT EXISTS (SELECT 1 FROM shared_items s WHERE s.tx_id = t.id)
                   AND ((t.amount < -40 AND (t.category = 'voyages' OR t.label ~* %s))
-                       OR (t.category = 'virement_interne' AND t.amount < 0 AND t.label !~* 'COMMUN|N2|CAGNOTTE'
+                       OR (t.category = 'virement_interne' AND t.amount < 0 AND t.label !~* 'COMMUN|CAGNOTTE'
                            AND ((t.label ~* %s AND {_owner_sql()} = %s) OR (t.label ~* %s AND {_owner_sql()} = %s))))
                 ORDER BY t.booked_on DESC LIMIT 60""",
             (days, SHARED_KEYWORDS, e_name, ps[0]["id"], r_name, ps[1]["id"])).fetchall()
@@ -708,9 +711,7 @@ def settlement(months: int = 6):
         cm = commun(months)
         full = [m for m in cm["months"]]
         if full:
-            ra, rb = sum(m["alex"] for m in full), sum(m["sam"] for m in full)
-            # A = premier membre ; les versements sont reconnus à « Alex » / « Sam » dans commun()
-            va, vb = (ra, rb) if a["name"].lower().startswith("alex") else (rb, ra)
+            va, vb = (sum(m["par"].get(str(p["id"]), 0.0) for m in full) for p in (a, b))
             soulte = (va - vb) / 2
             com = {"mois": len(full), "versements_a": round(va, 2), "versements_b": round(vb, 2), "effet": round(soulte, 2)}
             lines.append({"date": None, "libelle": f"Versements au compte commun sur {len(full)} mois : {a['name']} {va:,.0f} €, {b['name']} {vb:,.0f} €".replace(",", " "),

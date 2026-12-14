@@ -38,7 +38,7 @@ La première construction prend quelques minutes.
 Ensuite : [premiers pas](demarrage.md) (vos personnes et comptes, conseiller IA, banques, sauvegarde).
 
 1. Ouvrez <http://localhost:8080>.
-2. L'application démarre avec deux personnes d'exemple, *Alex* et *Sam*. Renommez-les en SQL : `docker compose exec postgres psql -U patrimoine -c "UPDATE persons SET name = 'Votre prénom' WHERE id = 1;"`.
+2. L'application démarre vide et ouvre la page **Personnes & comptes** : ajoutez les personnes du foyer, puis leurs comptes.
 3. Ajoutez vos comptes : importez un relevé (CSV ou OFX) depuis l'écran **Export** (« Importer un historique »), ou connectez vos banques (écran **Banques**, voir [déploiement](deploiement.md#connecter-ses-banques-enable-banking)).
 4. Vérification rapide : `curl http://localhost:8000/health` doit répondre `{"status":"ok"}`.
 

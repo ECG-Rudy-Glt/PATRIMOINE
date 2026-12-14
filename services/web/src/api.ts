@@ -261,6 +261,16 @@ export const api = {
   anomalies: () => get<Anomaly[]>("/budget/anomalies"),
   simulate: (s: Sim) => send<Goal[]>("POST", "/budget/goals/simulate", s),
   updatePerson: (id: number, name: string, email: string) => send("PUT", `/persons/${id}`, { name, email }),
+  addPerson: (name: string) => send("POST", "/persons", { name }),
+  deletePerson: (id: number) => send("DELETE", `/persons/${id}`),
+  addAccount: (a: { name: string; type: string; institution: string; balance: number; holders: number[] }) => send<{ id: number }>("POST", "/accounts", a),
+  setBalance: (id: number, balance: number) => send("POST", `/accounts/${id}/balance`, { balance }),
+  deleteAccount: (id: number) => send("DELETE", `/accounts/${id}`),
+  setHolders: (id: number, ids: number[]) => {   // parts égales, le reste sur le dernier : la somme vaut 1
+    const part = Math.floor(1000 / (ids.length || 1)) / 1000;
+    const holders = Object.fromEntries(ids.map((p, i) => [p, i === ids.length - 1 ? Number((1 - part * (ids.length - 1)).toFixed(3)) : part]));
+    return send("PUT", `/accounts/${id}/holders`, { holders });
+  },
   digestSend: () => send<{ sent: string[] }>("POST", "/digest/send"),
   advisorDocs: () => get<Record<string, AdvisorDoc>>("/advisor/docs"),
   saveAdvisorDoc: (kind: string, content: string) => send("PUT", `/advisor/docs/${kind}`, { content }),

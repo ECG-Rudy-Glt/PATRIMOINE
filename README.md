@@ -22,7 +22,7 @@
   <img src="docs/images/objectifs-mobile-dark.webp" alt="Objectifs sur mobile, sombre" width="23%">
 </p>
 
-<sub>Captures réalisées avec des données fictives (Alex et Sam). Interface « Perle », clair, sombre ou automatique, adaptée au mobile.</sub>
+<sub>Captures réalisées avec des données fictives (prénoms inventés). Interface « Perle », clair, sombre ou automatique, adaptée au mobile.</sub>
 
 ## Aperçu
 
@@ -70,7 +70,7 @@ git clone https://github.com/ECG-Rudy-Glt/PATRIMOINE.git && cd PATRIMOINE
 
 `setup.sh` est un assistant : il génère les mots de passe et pose quelques questions facultatives (conseiller IA, e-mail, notifications, banques). Sous Windows : `powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1`.
 
-Ouvrez <http://localhost:8080>. L'application démarre avec deux personnes d'exemple, *Alex* et *Sam* (à renommer), et des données de référence génériques.
+Ouvrez <http://localhost:8080>. L'application démarre vide, avec des données de référence génériques : la page **Personnes & comptes** s'ouvre pour saisir le foyer et ses comptes.
 
 - Premiers pas après l'installation (vos données, IA, banques, sauvegarde) : [docs/demarrage.md](docs/demarrage.md) ([English](docs/getting-started.md))
 - Guide pas à pas (première connexion, mise à jour, sauvegarde, dépannage) : [docs/installation.md](docs/installation.md) ([English](docs/installation.en.md))

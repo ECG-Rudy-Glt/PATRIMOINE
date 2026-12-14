@@ -6,30 +6,17 @@ Les commandes `docker compose` se lancent depuis le dossier du dépôt. Certaine
 
 ## 1. De la démo à vos vraies données
 
-La [démo en ligne](https://patrimoine-demo.gault-rudy.com) est un site à part, avec des données fictives. Votre installation locale, elle, démarre **sans compte ni opération** : seules deux personnes d'exemple, *Alex* et *Sam*, existent, plus les catégories, règles et réglages par défaut. Il n'y a donc rien à effacer : on renomme les personnes, puis on ajoute ses comptes. Tant qu'aucun compte n'existe, les chiffres sont à zéro, c'est normal.
+La [démo en ligne](https://patrimoine-demo.gault-rudy.com) est un site à part, avec des données fictives. Votre installation locale, elle, démarre **sans personne, compte ni opération** : seules les catégories, règles et réglages par défaut existent. Il n'y a donc rien à effacer. Tant qu'aucun compte n'existe, les chiffres sont à zéro, c'est normal.
 
-## 2. Créer ou renommer les personnes du foyer
+## 2. Ajouter les personnes du foyer
 
-Il n'y a pas encore d'écran pour cela (seule l'adresse e-mail se règle dans l'application, écran **Alertes**). Les personnes sont dans la table `persons` (`id`, `name` unique, `email`). Renommer :
-
-```bash
-docker compose exec postgres psql -U patrimoine -c "UPDATE persons SET name = 'Camille' WHERE id = 1;"
-docker compose exec postgres psql -U patrimoine -c "UPDATE persons SET name = 'Jordan' WHERE id = 2;"
-```
-
-Ajouter une personne (l'identifiant est attribué automatiquement) :
-
-```bash
-docker compose exec postgres psql -U patrimoine -c "INSERT INTO persons (name, email) VALUES ('Nom', 'nom@exemple.org') RETURNING id;"
-```
-
-Vivre seul(e) : renommez la personne 1 et supprimez l'autre avec `DELETE FROM persons WHERE id = 2;` (ses parts de comptes, son profil fiscal sont supprimés avec elle ; ses objectifs et recommandations restent, sans personne associée). Lister : `docker compose exec postgres psql -U patrimoine -c "SELECT id, name, email FROM persons ORDER BY id;"`.
-
-Si vous avez changé `POSTGRES_USER` ou `POSTGRES_DB` dans `.env`, adaptez `-U` (et ajoutez `-d`).
+À la première ouverture, l'application affiche la page **Personnes & comptes**. Ajoutez une ou plusieurs personnes ; on peut les renommer et les supprimer au même endroit (leurs comptes sont conservés). Utilisez le nom qui figure dans les libellés bancaires : il sert à reconnaître les virements entre membres. L'adresse e-mail se règle dans l'écran **Alertes**.
 
 ## 3. Ajouter des comptes, leurs parts et leurs soldes
 
 Un compte a un **type** parmi `courant`, `livret`, `pea`, `assurance_vie`, `per`, `cto`, `immobilier`, `autre`, et des **titulaires** (table `account_holders`) avec une quote-part de 0 (exclu) à 1 ; la somme des parts d'un compte doit valoir 1 (compte joint à parts égales : 0,5 et 0,5).
+
+**Sans connexion bancaire** : la page **Personnes & comptes** crée un compte en un clic (courant, commun, livret, PEA, assurance-vie…), avec son solde et ses titulaires ; le solde se met à jour au même endroit.
 
 **Comptes bancaires** : le plus simple est de connecter la banque (étape 5) ; les comptes apparaissent alors dans **Comptes**.
 

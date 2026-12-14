@@ -218,7 +218,7 @@ def web_list():
     return [{"bank": b, "label": v["label"], "institution": v["institution"],
              **(rows.get(b) or {"connected": False, "holders": {}, "accounts": [], "unsupported": 0,
                                 "connected_at": None, "last_sync_at": None, "last_error": None}),
-             "progress": wb.status(b)} for b, v in wb.BANKS.items()]
+             "progress": wb.status(b)} for b, v in wb.BANKS.items() if b in rows or wb.installed(b)]
 
 
 class WebStartIn(BaseModel):

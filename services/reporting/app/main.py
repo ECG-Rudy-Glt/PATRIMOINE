@@ -210,8 +210,9 @@ def health():
 
 
 @app.get("/digest/preview", response_class=HTMLResponse)
-def preview(person: str = "Alex"):
-    return render(fetch(), person)[1]
+def preview(person: str | None = None):
+    d = fetch()
+    return render(d, person or next((p["name"] for p in d["persons"]), ""))[1]
 
 
 @app.post("/digest/send")

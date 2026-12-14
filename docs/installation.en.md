@@ -38,7 +38,7 @@ The first build takes a few minutes. The interface and the AI advisor prompts ar
 Next: [getting started](getting-started.md) (your people and accounts, AI advisor, banks, backup).
 
 1. Open <http://localhost:8080>.
-2. The app starts with two sample people, *Alex* and *Sam*. Rename them in SQL: `docker compose exec postgres psql -U patrimoine -c "UPDATE persons SET name = 'Your name' WHERE id = 1;"`.
+2. The app starts empty and opens the **Personnes & comptes** (people and accounts) page: add the household members, then their accounts.
 3. Add your accounts: import a statement (CSV or OFX) from the **Export** screen ("Importer un historique"), or connect your banks (**Banques** screen, see [deployment](deploiement.md), in French).
 4. Quick check: `curl http://localhost:8000/health` must answer `{"status":"ok"}`.
 

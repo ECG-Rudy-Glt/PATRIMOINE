@@ -20,8 +20,8 @@ const FEAS: Record<string, [Level, string]> = {
 };
 
 const blank = (): GoalIn => ({
-  name: "", kind: "maison", person_id: null, target_date: `${new Date().getFullYear() + 2}-06-30`, priority: 1,
-  initial: 0, status: "active", notes: "", items: KINDS.maison.items.map((l) => ({ label: l, amount: 0 })), accounts: [],
+  name: "", kind: "autre", person_id: null, target_date: `${new Date().getFullYear() + 2}-06-30`, priority: 1,
+  initial: 0, status: "active", notes: "", items: KINDS.autre.items.map((l) => ({ label: l, amount: 0 })), accounts: [],
 });
 
 export default function Goals() {
@@ -211,7 +211,7 @@ function GoalForm({ initial, id, onClose, onSaved }: { initial: GoalIn; id?: num
           <button className="ghost" onClick={onClose} aria-label="Fermer">✕</button></div>
 
         <label className="field"><span>Nom</span>
-          <input value={g.name} placeholder="Achat maison 2028" onChange={(e) => set("name", e.target.value)} autoFocus /></label>
+          <input value={g.name} placeholder="Nom de l'objectif" onChange={(e) => set("name", e.target.value)} autoFocus /></label>
 
         <div className="field"><span>Type</span>
           <div className="chips">

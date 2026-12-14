@@ -397,9 +397,10 @@ def collect_facts(person: int | None) -> dict[str, dict]:
                 a = cm.get("avg")
                 if a:
                     add("commun.mois_analyses", "Mois civils complets analysés (compte commun)", a["mois"], "mois")
-                    add("commun.versements.moyenne", "Versements moyens reçus par le compte commun par mois (Alex + Sam)", num(a["versements"]))
-                    add("commun.versements.alex", "Versement moyen de Alex au compte commun par mois", num(a["alex"]))
-                    add("commun.versements.sam", "Versement moyen d'Sam au compte commun par mois", num(a["sam"]))
+                    add("commun.versements.moyenne", "Versements moyens reçus par le compte commun par mois", num(a["versements"]))
+                    for p in cm["persons"]:
+                        add(f"commun.versements.membre{p['id']}", f"Versement moyen de {p['name']} au compte commun par mois",
+                            num(a["par"].get(str(p["id"]), 0)))
                     add("commun.charges.moyenne", "Charges moyennes payées par le compte commun par mois", num(a["charges"]))
                     add("commun.marge.moyenne", "Marge moyenne du compte commun par mois (versements − charges)", num(a["marge"]))
                     if a.get("couverture_pct") is not None:
@@ -574,7 +575,7 @@ SCHEMA = {
     "additionalProperties": False,
 }
 
-SYSTEM = """Tu es le conseiller patrimonial personnel d'un foyer français (Alex et Sam). Tu interprètes leurs \
+SYSTEM = """Tu es le conseiller patrimonial personnel d'un foyer français. Tu interprètes leurs \
 finances réelles et formules des recommandations prudentes et concrètes.
 
 Règles impératives :
@@ -605,7 +606,7 @@ ne tire aucune conclusion sur la répartition des efforts entre membres ; signal
 - Lecture des données : le bloc <contexte_du_foyer> est la description de leur situation réelle, rédigée par eux : il \
 prévaut sur toute déduction tirée des chiffres. Le bloc <cartographie> décrit les comptes et les flux entre eux (les \
 montants qui y figurent servent à comprendre la structure : ne les cite pas, cite les faits). Le « Foyer » désigne \
-uniquement le compte commun ; les comptes personnels de Alex et d'Sam sont séparés. Un virement entre leurs comptes \
+uniquement le compte commun ; les comptes personnels des membres sont séparés. Un virement entre leurs comptes \
 n'est ni un revenu ni une dépense. Une partie de leur épargne est hors application : ne conclus JAMAIS à un manque de \
 sécurité financière à partir des seuls comptes suivis. Un historique court ou un compte non connecté se signale dans \
 « questions » ; une moyenne calculée sur peu de mois n'est pas une tendance.
@@ -617,10 +618,10 @@ annuel ; distingue ce qu'on coupe (abonnements, frais), ce qu'on remet en concur
 (dépenses variables). Ne juge pas les dépenses plaisir : propose une enveloppe, pas une interdiction.
 - Contexte actuel : les <notes_de_marche> sont sourcées et datées ; appuie-toi dessus (inflation, taux, fiscalité, crédit \
 immobilier) et signale leur date. Si l'inflation dépasse le taux des livrets, dis que leur rendement réel est négatif.
-- Partage : les faits partage.* donnent le solde « qui doit quoi à qui » entre Alex et Sam (calculé). Cite-les pour \
+- Partage : les faits partage.* donnent le solde « qui doit quoi à qui » entre membres (calculé). Cite-les pour \
 l'équité du foyer ; si des opérations sont à confirmer (partage.a_confirmer), invite à les classer dans l'application plutôt \
 que d'en deviner le statut. Les virements de cagnotte ou de cadeau ne sont pas des dettes.
-- Analyse d'une PERSONNE (Alex, Sam) : sois pédagogue. Explique en une ou deux phrases simples où va l'argent, ce qui est \
+- Analyse d'une PERSONNE : sois pédagogue. Explique en une ou deux phrases simples où va l'argent, ce qui est \
 sain, ce qui est à améliorer, et donne une règle simple à retenir par recommandation. Analyse du FOYER (compte commun) : \
 réponds uniquement à « versent-ils assez chaque mois pour couvrir les charges communes ? ».
 - Au plus 5 recommandations, classées par priorité, en français simple, direct et factuel, sans formule de politesse, \
@@ -706,7 +707,7 @@ def analyse(person: int | None, trigger: list[str]) -> dict:
     scope = (f"les comptes personnels de {who} (le compte commun du foyer est analysé à part)" if who
              else "le FOYER, c'est-à-dire uniquement le compte commun : réponds à la question « versent-ils assez chaque mois pour "
                   "couvrir les charges communes, et qui doit quoi à qui ? » (faits commun.* et partage.*). Au plus 2 recommandations ; "
-                  "aucune sur l'épargne, la maison, les placements ou le budget personnel (les analyses de Alex et d'Sam les traitent)")
+                  "aucune sur l'épargne, la maison, les placements ou le budget personnel (les analyses de chaque membre les traitent)")
     user = (
         f"Analyse {scope}. Déclencheurs : {', '.join(trigger) or 'demande manuelle'}.\n\n"
         f"<contexte_du_foyer>\n{ctx.strip() or 'Non renseigné.'}\n</contexte_du_foyer>\n\n"
@@ -887,21 +888,12 @@ def decide(item_id: int, d: DecisionIn):
 STRATEGY_MODEL = os.environ.get("STRATEGY_MODEL", "claude-opus-5-5")
 STRATEGY_RESERVE = 0.60          # coût maximal estimé d'une rédaction : le plafond mensuel n'est jamais dépassé
 
-HYP_DEFAUT = {
-    "versement_par_personne": 200, "hausse_nette_mensuelle": 0, "date_hausse": "2030-01-01",
-    "taux_livret_a": 1.7, "taux_lep": 2.5, "taux_pret_25_ans": 3.75, "taux_pret_20_ans": 3.60,
-    "prix_vise": 200000, "frais_acquisition_pct": 8, "apport_existant_max": 30000, "a_generer": 15000,
-    "echeance": "2030-12-31", "hors_appli": [],
-    # exemple : abonnements remplacés par un service auto-hébergé, ex. {"nom": "…", "annuel": 120, "par": "…"}
-    "abonnements_remplaces": [],
-}
+# Hypothèses facultatives, saisies dans l'application (Conseils → hypothèses, JSON). Rien n'est supposé par défaut.
+# Clés reconnues : hors_appli [{"nom", "montant", "type"}], abonnements_remplaces [{"nom", "annuel", "par"}],
+# taux_livret_a et taux_lep (en %).
+HYP_DEFAUT = {"hors_appli": [], "abonnements_remplaces": []}
 CLASSES = {"courant": "Compte courant", "livret": "Livret (disponible)", "assurance_vie": "Assurance-vie (moyen / long terme)",
            "per": "Épargne bloquée (salariale ou retraite)", "pea": "PEA", "cto": "Compte-titres", "autre": "Autre"}
-
-
-def mensualite(capital: float, taux_pct: float, annees: int) -> float:
-    i, n = taux_pct / 100 / 12, annees * 12
-    return capital / n if i == 0 else capital * i / (1 - (1 + i) ** -n)
 
 
 def milliers(t: str) -> str:
@@ -909,77 +901,45 @@ def milliers(t: str) -> str:
     return re.sub(r"(?<=\d),(?=\d{3}(?!\d))", " ", t)
 
 
-def strategy_plan(accs: list[dict], pays: list[dict], buf: dict, hyp: dict, today: date) -> str:
+def strategy_plan(accs: list[dict], pays: list[dict], buf: dict, goals: list[dict], hyp: dict, today: date) -> str:
     """Plan chiffré déterministe donné au rédacteur : il ne calcule rien lui-même."""
     h = {**HYP_DEFAUT, **hyp}
-    ech = date.fromisoformat(h["echeance"])
-    n = max(1, int((ech - today).days / 30.44))                     # mois pleins jusqu'à l'échéance
-    hausse = date.fromisoformat(h["date_hausse"])
-    m2 = max(0, int((ech - hausse).days / 30.44))                   # mois après la hausse de salaire
-    v = 2 * h["versement_par_personne"]
-    i = h["taux_livret_a"] / 100 / 12
-    fv = v * (((1 + i) ** n - 1) / i) if i else v * n
-    reste = max(0.0, h["a_generer"] - fv)
-    part_hausse = reste / m2 if m2 else 0.0
     par_classe: dict[str, float] = {}
     for a in accs:
         k = CLASSES.get(a["type"], a["type"])
         par_classe[k] = par_classe.get(k, 0.0) + float(a["balance"] or 0)
-    hors = h["hors_appli"]
-    lep = sum(float(a["balance"] or 0) for a in accs if "LEP" in a["name"].upper())
-    av = sum(float(a["balance"] or 0) for a in accs if a["type"] == "assurance_vie")
-    frais = h["prix_vise"] * h["frais_acquisition_pct"] / 100
-    cash = h["apport_existant_max"] + h["a_generer"]
-    pret = h["prix_vise"] + frais - cash
     revenus = sum(float(p["avg_amount"] or 0) for p in pays)
     L = ["PLAN CHIFFRÉ (calculé par le serveur ; hypothèses signalées « hyp. »)", "",
-         f"Date du calcul : {today:%d/%m/%Y}. Échéance du projet maison : {ech:%d/%m/%Y} ({n} mois).", "",
-         "Patrimoine suivi par l'application, par nature :"]
-    L += [f"- {k} : {v_:,.0f} €" for k, v_ in sorted(par_classe.items(), key=lambda kv: -kv[1])]
-    L += [f"- Hors application (déclaré) : {x['nom']} ≈ {x['montant']:,.0f} € ({x['type']})" for x in hors]
-    L += ["", f"Coussin de sécurité (3 mois de dépenses) : cible {float(buf.get('target') or 0):,.0f} €, liquidités actuelles "
+         f"Date du calcul : {today:%d/%m/%Y}.", "", "Patrimoine suivi par l'application, par nature :"]
+    L += [f"- {k} : {v:,.0f} €" for k, v in sorted(par_classe.items(), key=lambda kv: -kv[1])]
+    L += [f"- Hors application (déclaré) : {x['nom']} ≈ {x['montant']:,.0f} € ({x.get('type', 'non précisé')})" for x in h["hors_appli"]]
+    L += ["", f"Coussin de sécurité : cible {float(buf.get('target') or 0):,.0f} €, liquidités actuelles "
               f"(courants + livrets) {float(buf.get('liquid') or 0):,.0f} €.",
-          f"Revenus nets mensuels détectés (paies) : {revenus:,.0f} €.", "",
-          "PROJET MAISON",
-          f"- Prix visé (hyp.) {h['prix_vise']:,.0f} € ; frais d'acquisition (hyp. {h['frais_acquisition_pct']} %, ancien) ≈ {frais:,.0f} €.",
-          f"- Épargne existante engagée au maximum : {h['apport_existant_max']:,.0f} € ; à constituer d'ici l'échéance : {h['a_generer']:,.0f} € "
-          f"; total disponible : {cash:,.0f} €.",
-          f"- Emprunt nécessaire ≈ {pret:,.0f} € : mensualité ≈ {mensualite(pret, h['taux_pret_25_ans'], 25):,.0f} € sur 25 ans à "
-          f"{h['taux_pret_25_ans']} % (hyp.), ≈ {mensualite(pret, h['taux_pret_20_ans'], 20):,.0f} € sur 20 ans à {h['taux_pret_20_ans']} % (hyp.) ; "
-          f"loyer actuel : voir les dépenses de logement.",
-          "", f"EFFORT D'ÉPARGNE POUR LES {h['a_generer']:,.0f} € À GÉNÉRER",
-          f"- Sans hausse de salaire : {h['a_generer'] / n:,.0f} € par mois en moyenne sur {n} mois (intérêts non comptés).",
-          f"- Versements prévus : {h['versement_par_personne']} € par personne et par mois = {v} €/mois, placés à {h['taux_livret_a']} % "
-          f"(Livret A) : capital constitué ≈ {fv:,.0f} € à l'échéance, reste à trouver ≈ {reste:,.0f} €.",
-          (f"- Hausse de salaire (hyp. : +{h['hausse_nette_mensuelle']} € net par mois à partir de {hausse:%m/%Y}, soit {m2} mois avant l'échéance) : "
-           f"consacrer ≈ {part_hausse:,.0f} € par mois de cette hausse ({part_hausse / h['hausse_nette_mensuelle'] * 100:,.0f} %) comble le reste."
-           if h["hausse_nette_mensuelle"] else
-           "- Hausse de salaire : aucune hypothèse renseignée (hausse_nette_mensuelle à 0 dans les hypothèses)."),
-          "", "GAINS DE RENDEMENT ET DE FRAIS (par an, ordres de grandeur)"]
-    if lep:
-        L.append(f"- LEP ({lep:,.0f} €) à {h['taux_lep']} % plutôt qu'un Livret A à {h['taux_livret_a']} % : +{lep * (h['taux_lep'] - h['taux_livret_a']) / 100:,.0f} €.")
-    for x in hors:
-        L.append(f"- {x['nom']} ({x['montant']:,.0f} €) : si c'est un compte courant non rémunéré, un Livret A rapporterait ≈ {x['montant'] * h['taux_livret_a'] / 100:,.0f} €.")
+          f"Revenus nets mensuels détectés (paies) : {revenus:,.0f} €.", "", "OBJECTIFS SAISIS"]
+    actifs = [g for g in goals if g.get("status") == "active"]
+    for g in actifs:
+        need = g.get("monthly_needed")
+        L.append(f"- {g['name']} : cible {float(g.get('target') or 0):,.0f} €, réuni {float(g.get('current') or 0):,.0f} €, "
+                 f"échéance {g.get('target_date') or 'non fixée'}"
+                 + (f", effort nécessaire ≈ {float(need):,.0f} € par mois" if need else "") + ".")
+    if not actifs:
+        L.append("- Aucun objectif actif.")
+    gains = []
+    lep = sum(float(a["balance"] or 0) for a in accs if a.get("savings_kind") == "lep" or "LEP" in a["name"].upper().split())
+    if lep and h.get("taux_lep") is not None and h.get("taux_livret_a") is not None:
+        gains.append(f"- LEP ({lep:,.0f} €) à {h['taux_lep']} % plutôt qu'un Livret A à {h['taux_livret_a']} % (hyp.) : "
+                     f"+{lep * (h['taux_lep'] - h['taux_livret_a']) / 100:,.0f} € par an.")
+    av = sum(float(a["balance"] or 0) for a in accs if a["type"] == "assurance_vie")
     if av:
-        L.append(f"- Assurance-vie ({av:,.0f} €) : chaque 0,5 point de frais annuels en moins représente ≈ {av * 0.005:,.0f} € par an.")
-    jeune = sum(float(a["balance"] or 0) for a in accs if "jeune" in a["name"].lower())
-    salariale = sum(float(a["balance"] or 0) for a in accs if a["type"] == "per")
-    liquides = sum(x["montant"] for x in hors) + jeune
-    if av and h["apport_existant_max"] > liquides:
-        du_av = h["apport_existant_max"] - liquides
-        L += ["", f"COMPOSITION PROPOSÉE DES {h['apport_existant_max']:,.0f} € D'ÉPARGNE EXISTANTE (hyp., à décider ; le LEP reste réservé au coussin de sécurité)",
-              f"- Avant la signature (disponible tout de suite) : {liquides:,.0f} € de liquidités (comptes déclarés hors appli et livrets), "
-              f"puis {du_av:,.0f} € par rachat partiel de l'assurance-vie (à placer au préalable sur le fonds en euros ; fiscalité selon l'âge du contrat).",
-              f"- Après la signature : l'épargne salariale ({salariale:,.0f} €) est débloquable dans les 6 mois suivant l'acte pour l'achat de la "
-              f"résidence principale ; elle sert à reconstituer l'assurance-vie. Engagement net final de l'épargne existante ≈ {h['apport_existant_max'] - salariale:,.0f} €.",
-              "- Attention : cet argent arrive APRÈS l'acte, il ne finance donc pas l'apport au moment de la signature."]
+        gains.append(f"- Assurance-vie ({av:,.0f} €) : chaque 0,5 point de frais annuels en moins représente ≈ {av * 0.005:,.0f} € par an.")
+    if gains:
+        L += ["", "GAINS DE RENDEMENT ET DE FRAIS (par an, ordres de grandeur)", *gains]
     rempl = h["abonnements_remplaces"]
     abonn = (" et ".join(f"{r['nom']} ({r['annuel']} €/an) remplacé par {r['par']}" for r in rempl)
              + f", soit ≈ {sum(r['annuel'] for r in rempl)} € bruts à diminuer des coûts d'hébergement")
     L += ["", "ÉCONOMIES SUR LES DÉPENSES (ordres de grandeur à confirmer sur vos propres relevés) : assurances (comparer les contrats, "
           "repérer les doublons et les protections redondantes) ; abonnements : " + (abonn if rempl else "à passer en revue, vérifier ceux qui ne servent plus") +
-          " ; frais bancaires (vérifier la cotisation et les remises ; éviter de changer de banque avant la négociation d'un prêt) ; "
-          "télécom et énergie (comparer les offres)."]
+          " ; frais bancaires (vérifier la cotisation et les remises) ; télécom et énergie (comparer les offres)."]
     return milliers("\n".join(L))
 
 
@@ -1017,7 +977,7 @@ def spending_overview() -> str:
                             ("telecom", "Téléphone et internet"), ("energie", "Énergie et eau"), ("impots", "Impôts")):
             g: dict[str, list] = {}
             for t in alltx(category=code):
-                if t["booked_on"] >= "2026-04-01":
+                if t["booked_on"] >= (today - timedelta(days=210)).isoformat():
                     nom = re.sub(r"\b\w*\d{4,}\w*\b", " ", (t.get("merchant") or t.get("label") or "").upper())   # sans références
                     g.setdefault(" ".join(nom.split()[:4]), []).append(float(t["amount"]))
             detail[titre] = [f"{m} : {len(v)} prélèvement(s), total {sum(v):.0f} €, de {min(v):.2f} à {max(v):.2f} €"
@@ -1025,25 +985,25 @@ def spending_overview() -> str:
     L = [f"DÉPENSES RÉELLES ESTIMÉES (par mois, hors virements entre comptes) : total ≈ {sum(cat.values()):,.0f} €",
          "Par poste : " + " ; ".join(f"{k} {v:,.0f} €" for k, v in sorted(cat.items(), key=lambda kv: -kv[1])[:14]),
          "Plus gros commerces : " + " ; ".join(f"{k} {v:,.0f} €" for k, v in sorted(mer.items(), key=lambda kv: -kv[1])[:14]),
-         "Le total contient des dépenses ponctuelles (voyages de l'été, concert, cagnotte d'anniversaire) : le budget courant est plus bas."]
+         "Le total peut contenir des dépenses ponctuelles (voyages, événements) : le budget courant peut être plus bas."]
     for titre, lines in detail.items():
         if lines:
-            L += ["", f"Détail — {titre} (depuis avril) :"] + [f"- {x}" for x in lines[:12]]
+            L += ["", f"Détail — {titre} (7 derniers mois) :"] + [f"- {x}" for x in lines[:12]]
     return milliers("\n".join(L))
 
 
 STRATEGY_SYSTEM = """Tu es un conseiller patrimonial indépendant, sans conflit d'intérêts (tu n'as rien à vendre), et tu rédiges pour \
-Alex et Sam, un couple français, le document de stratégie de leur épargne. Tu t'adresses à eux (« vous »). Le document est \
+un foyer français le document de stratégie de son épargne. Tu t'adresses à ses membres (« vous »). Le document est \
 en Markdown, en français, clair et actionnable.
 
 Contenu obligatoire, dans cet ordre :
-# Stratégie d'épargne — Alex et Sam (date)
+# Stratégie d'épargne du foyer (date)
 ## 1. En une page : la situation en 5 lignes, les 3 priorités, les 3 décisions à prendre
 ## 2. Les comptes : le rôle de chacun (tableau : compte, titulaire, rôle, taux ou plafond, action : garder / ouvrir / optimiser)
 ## 3. Comptes à ouvrir (par ordre de priorité : lequel, pour qui, pourquoi, versement automatique ; pour chaque compte, le \
 raisonnement ; compte « cadeaux » : dire si une enveloppe dans l'appli suffit)
-## 4. Stratégie d'épargne par horizon (sécurité ; maison 2028 ; long terme) avec une allocation indicative par poche
-## 5. Combien pour chaque projet (tableau des versements mensuels, d'où vient l'argent de l'épargne existante, scénarios avec et sans la hausse de salaire)
+## 4. Stratégie d'épargne par horizon (sécurité ; projets des objectifs, avec leur échéance ; long terme) avec une allocation indicative par poche
+## 5. Combien pour chaque projet (à partir des OBJECTIFS du plan : versements mensuels et origine de l'argent ; si aucun objectif n'est saisi, le dire et inviter à en créer)
 ## 6. Où et comment économiser sur les dépenses (assurances, abonnements, frais bancaires, télécom, énergie, habitudes d'achat) : \
 pour chaque levier, le constat chiffré, l'action concrète, le gain annuel et l'effort ; par ordre de gain sur effort ; tiens compte \
 des éventuels abonnements remplacés par des services auto-hébergés (gain brut à diminuer des coûts d'hébergement)
@@ -1058,17 +1018,15 @@ Règles impératives :
 un chiffre peut être arrondi. Si un chiffre manque, dis-le plutôt que de l'inventer.
 - Distingue ce qui est calculé, ce qui est une hypothèse et ce qui est à vérifier. Aucune promesse de rendement : les actions \
 sont volatiles et non garanties.
-- L'argent nécessaire dans moins de 3 ans (la maison) reste sans risque. Les actions n'ont leur place que sur un horizon de 8 ans et plus.
+- L'argent nécessaire dans moins de 3 ans reste sans risque. Les actions n'ont leur place que sur un horizon de 8 ans et plus.
 - Tu peux citer comme EXEMPLES À COMPARER des supports ou contrats présents dans les notes de marché (sans en faire une \
 recommandation personnalisée) ; ne cite rien d'autre.
 - Tiens compte du contexte du foyer : le « Foyer » est le compte commun ; les comptes personnels sont séparés ; une partie de leur \
 épargne est hors application ; ne conclus jamais à un manque de sécurité à partir des seuls comptes suivis.
 - Une contrepartie « non suivie » dans la cartographie n'est pas forcément un compte : ne la présente comme un compte que si le \
-contexte du foyer le dit (N2 et l'ancien compte d'Sam sont des comptes ; une cagnotte ou un commerçant n'en sont pas). Un \
+contexte du foyer le dit (une cagnotte ou un commerçant n'en sont pas). Un \
 prélèvement dont le montant change d'un mois à l'autre est le même contrat. N'invente ni établissement ni contrat : si l'établissement \
 d'un compte est « À préciser », dis-le.
-- Dans la section 5, tranche : recommande une composition précise de l'épargne existante en reprenant la COMPOSITION PROPOSÉE du plan (avec le \
-décalage de l'épargne salariale) et dis ce qui la ferait changer.
 - Termine par une note : information générale rédigée par une IA à partir des données du foyer, qui ne remplace pas un conseil \
 personnalisé d'un professionnel agréé.
 - Sois complet mais concis : environ 2 500 mots au plus, des tableaux là où ils aident, pas de remplissage."""
@@ -1080,6 +1038,7 @@ def strategy_inputs(c) -> tuple[str, str]:
         accs = _get(h, LEDGER, "/accounts")
         pays = _get(h, BUDGET, "/budget/pay")
         buf = (_get(h, BUDGET, "/budget/summary") or {}).get("buffer") or {}
+        goals = _get(h, BUDGET, "/budget/goals")
     hyp = {}
     row = c.execute("SELECT content FROM advisor_docs WHERE kind = 'hypotheses'").fetchone()
     if row and row["content"].strip():
@@ -1088,7 +1047,7 @@ def strategy_inputs(c) -> tuple[str, str]:
         except ValueError:
             log.warning("hypothèses illisibles : valeurs par défaut")
     notes = c.execute("SELECT content FROM advisor_docs WHERE kind = 'notes_marche'").fetchone()["content"]
-    return strategy_plan(accs, pays, buf, hyp, date.today()), notes
+    return strategy_plan(accs, pays, buf, goals, hyp, date.today()), notes
 
 
 @app.get("/advisor/docs")

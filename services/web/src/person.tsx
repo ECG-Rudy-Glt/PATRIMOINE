@@ -6,7 +6,7 @@ const PersonCtx = createContext<Ctx>({ person: null, setPerson: () => {} });
 
 function initial(): number | null {
   try {
-    // lien direct vers un périmètre : ?scope=1 (Alex), ?scope=2 (Sam), ?scope=-1 (foyer), ?scope=all (tous)
+    // lien direct vers un périmètre : ?scope=<id d'une personne>, ?scope=-1 (foyer), ?scope=all (tous)
     const q = new URLSearchParams(window.location.search).get("scope");
     if (q) return q === "all" ? null : Number(q);
     const v = localStorage.getItem("person");

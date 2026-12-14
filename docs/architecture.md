@@ -63,7 +63,7 @@ flowchart LR
 Le dossier `db/migrations/` contient les fichiers SQL appliqués dans l'ordre :
 
 - `001_schema.sql` : structure complète (tables, vues, fonctions).
-- `002_seed.sql` : données de référence génériques (catégories, barèmes fiscaux, réglages par défaut) et deux personnes d'exemple, *Alex* et *Sam*, à renommer.
+- `002_seed.sql` : données de référence génériques (catégories, barèmes fiscaux, réglages par défaut) ; aucune personne ni aucun compte.
 
 À la première création du volume PostgreSQL, Docker applique ces fichiers. Le `ledger` tient ensuite à jour une table `schema_migrations` et applique au démarrage toute nouvelle migration (`003_*.sql`, …). Sur une base existante non suivie, il marque simplement les fichiers comme déjà appliqués.
 

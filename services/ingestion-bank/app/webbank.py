@@ -14,10 +14,12 @@ partagée APP_SIDECAR_API_KEY et ne sont joignables que sur le réseau interne d
 """
 import logging
 import os
+import socket
 import threading
 import time
 from datetime import date
 from decimal import Decimal
+from urllib.parse import urlsplit
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
@@ -76,6 +78,16 @@ def unseal(token: str) -> str:
 
 
 # ─── Appels aux connecteurs ─────────────────────────────────────────────────
+
+def installed(bank: str) -> bool:
+    """Le conteneur connecteur répond-il ? Sans lui, la banque n'est pas proposée à l'écran."""
+    url = urlsplit(BANKS[bank]["url"])
+    try:
+        socket.create_connection((url.hostname, url.port or 80), timeout=0.5).close()
+        return True
+    except OSError:
+        return False
+
 
 def _client(bank: str, timeout: float = 60) -> httpx.Client:
     key = os.environ.get("APP_SIDECAR_API_KEY", "")

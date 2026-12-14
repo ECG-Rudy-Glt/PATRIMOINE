@@ -33,16 +33,12 @@ def num(v) -> float:
 
 def build_payload() -> dict:
     s = get("/summary") or {}
-    persons = {p["name"].strip().lower(): p["id"] for p in get("/persons")}
-
-    def person_networth(name: str) -> float:
-        pid = persons.get(name)
-        return num((get(f"/summary?person={pid}") or {}).get("networth")) if pid else 0.0
+    # une clé par personne (même forme que les clés de /budget/ha : prénom en minuscules, sans espaces)
+    persons = {re.sub(r"[^a-z0-9]+", "_", p["name"].strip().lower()).strip("_"): p["id"] for p in get("/persons")}
 
     out = {
         "total": num(s.get("networth")),
-        "alex": person_networth("alex"),
-        "sam": person_networth("sam"),
+        **{k: num((get(f"/summary?person={pid}") or {}).get("networth")) for k, pid in persons.items()},
         "income_30d": num(s.get("income_30d")),
         "expense_30d": num(s.get("expense_30d")),
         "net_30d": num(s.get("net_30d")),

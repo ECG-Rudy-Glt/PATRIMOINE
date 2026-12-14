@@ -334,7 +334,7 @@ function Operations() {
       <div className="grid three mb-16">
         <div className="card stack">
           <h2>1. Compte de placement</h2>
-          <input placeholder="Nom (ex. PEA Boursorama)" value={acc.name} onChange={(e) => setAcc({ ...acc, name: e.target.value })} />
+          <input placeholder="Nom du compte" value={acc.name} onChange={(e) => setAcc({ ...acc, name: e.target.value })} />
           <select value={acc.type} onChange={(e) => setAcc({ ...acc, type: e.target.value })}>
             <option value="pea">PEA</option><option value="assurance_vie">Assurance-vie</option><option value="per">PER</option><option value="cto">Compte-titres</option>
           </select>

@@ -1,4 +1,4 @@
-import { Link, Route, Routes, useLocation } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { LoadingState } from "./components/ui";
 import Dashboard from "./pages/Dashboard";
@@ -21,6 +21,7 @@ const Invest = lazy(() => import("./pages/Invest"));
 const Export = lazy(() => import("./pages/Export"));
 const Fiscal = lazy(() => import("./pages/Fiscal"));
 const Banks = lazy(() => import("./pages/Banks"));
+const Household = lazy(() => import("./pages/Household"));
 
 const NAV: NavItem[] = [
   { to: "/", label: "Accueil", icon: "home" },
@@ -32,6 +33,7 @@ const NAV: NavItem[] = [
   { to: "/fiscalite", label: "Fiscalité", icon: "tax" },
   { to: "/conseils", label: "Conseils", icon: "reco" },
   { to: "/export", label: "Export", icon: "export" },
+  { to: "/foyer", label: "Personnes & comptes", icon: "accounts" },
   { to: "/banques", label: "Banques", icon: "bank" },
   { to: "/alertes", label: "Alertes", icon: "bell" },
 ];
@@ -53,7 +55,17 @@ export default function App() {
     main.current?.focus({ preventScroll: true });
     window.scrollTo({ top: 0 });
   }, [loc.pathname]);
-  const persons = useFetch(api.persons);
+  const [personsTick, setPersonsTick] = useState(0);
+  const persons = useFetch(api.persons, [personsTick]);
+  useEffect(() => {
+    const reload = () => setPersonsTick((n) => n + 1);
+    window.addEventListener("persons-changed", reload);
+    return () => window.removeEventListener("persons-changed", reload);
+  }, []);
+  // personne supprimée alors qu'elle était sélectionnée : retour à la vue « Tous »
+  useEffect(() => {
+    if (person && person > 0 && persons.data && !persons.data.some((p) => p.id === person)) setPerson(null);
+  }, [person, persons.data, setPerson]);
   const events = useFetch(api.alertEvents);
   const ha = useFetch(api.haIntegration);
   const [theme, setTheme] = useState<Theme>(savedTheme);
@@ -85,7 +97,9 @@ export default function App() {
         <main id="contenu" ref={main} tabIndex={-1}>
           <Suspense fallback={<LoadingState />}>
           <Routes>
-            <Route path="/" element={<Dashboard />} />
+            {/* première ouverture : aucune personne, on commence par saisir le foyer */}
+            <Route path="/" element={persons.data?.length === 0 ? <Navigate to="/foyer" replace /> : <Dashboard />} />
+            <Route path="/foyer" element={<Household />} />
             <Route path="/comptes" element={<Accounts />} />
             <Route path="/transactions" element={<Transactions />} />
             <Route path="/budget" element={<Budget />} />
