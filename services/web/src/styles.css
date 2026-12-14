@@ -494,20 +494,13 @@ details.fold > summary::after { content: ""; flex: none; width: 8px; height: 8px
 details.fold[open] > summary { margin-bottom: var(--sp-3); }
 details.fold[open] > summary::after { transform: rotate(-135deg) translateY(-2px); }
 
-/* ---------- passage jour/nuit (theme.ts, transition de vue) : en diagonale, d'un coin à l'autre ----------
-   vers la nuit : part du coin haut droit ; vers le jour : chemin inverse, depuis le coin bas gauche. */
+/* ---------- passage jour/nuit (theme.ts, transition de vue) : depuis un coin ----------
+   un cercle grandit depuis le coin haut droit vers la nuit, depuis le coin bas gauche vers le jour. */
 ::view-transition-old(root) { animation: none; }
-::view-transition-new(root) {
-  -webkit-mask-image: linear-gradient(to bottom left, #000 0 40%, transparent 60% 100%); mask-image: linear-gradient(to bottom left, #000 0 40%, transparent 60% 100%);
-  -webkit-mask-size: 250% 250%; mask-size: 250% 250%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
-  animation: theme-to-night .8s cubic-bezier(.65, 0, .35, 1) both;
-}
-:root[data-theme="light"]::view-transition-new(root) {
-  -webkit-mask-image: linear-gradient(to top right, #000 0 40%, transparent 60% 100%); mask-image: linear-gradient(to top right, #000 0 40%, transparent 60% 100%);
-  animation-name: theme-to-day;
-}
-@keyframes theme-to-night { from { -webkit-mask-position: 0 100%; mask-position: 0 100%; } to { -webkit-mask-position: 100% 0; mask-position: 100% 0; } }
-@keyframes theme-to-day { from { -webkit-mask-position: 100% 0; mask-position: 100% 0; } to { -webkit-mask-position: 0 100%; mask-position: 0 100%; } }
+::view-transition-new(root) { animation: theme-to-night .8s cubic-bezier(.65, 0, .35, 1) both; }
+:root[data-theme="light"]::view-transition-new(root) { animation-name: theme-to-day; }
+@keyframes theme-to-night { from { clip-path: circle(0 at 100% 0); } to { clip-path: circle(150% at 100% 0); } }
+@keyframes theme-to-day { from { clip-path: circle(0 at 0 100%); } to { clip-path: circle(150% at 0 100%); } }
 /* sélecteur de périmètre : un fond plein sous la piste (le kit rend la piste transparente une fois le verre prêt) */
 .topbar .lg-seg { border-radius: var(--r-pill); background: var(--glass-solid); box-shadow: inset 0 0 0 1px var(--hairline), 0 1px 2px rgba(20, 24, 40, .06); }
 .jc-center { justify-content: center; }
