@@ -264,6 +264,7 @@ export const api = {
   addPerson: (name: string) => send("POST", "/persons", { name }),
   deletePerson: (id: number) => send("DELETE", `/persons/${id}`),
   addAccount: (a: { name: string; type: string; institution: string; balance: number; holders: number[] }) => send<{ id: number }>("POST", "/accounts", a),
+  editAccount: (id: number, a: { name: string; type: string; institution: string }) => send("PUT", `/accounts/${id}`, a),
   setBalance: (id: number, balance: number) => send("POST", `/accounts/${id}/balance`, { balance }),
   deleteAccount: (id: number) => send("DELETE", `/accounts/${id}`),
   setHolders: (id: number, ids: number[]) => {   // parts égales, le reste sur le dernier : la somme vaut 1

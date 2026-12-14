@@ -124,8 +124,8 @@ def auth(body: AuthIn):
     country = body.country.upper()[:2]
     with store.connect() as c:
         ids = {r["id"] for r in c.execute("SELECT id FROM persons").fetchall()}
-        if not body.holders or not set(body.holders) <= ids:
-            raise HTTPException(422, "Choisir au moins un titulaire du foyer")
+        if not set(body.holders) <= ids:
+            raise HTTPException(422, "Titulaire inconnu")
         return start_auth(c, body.bank, country, store.split_holders(body.holders), None)
 
 

@@ -26,7 +26,7 @@ function store(t: Theme) {
   try { document.cookie = `theme=${t}; path=/; max-age=31536000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`; } catch { /* cookies bloqués */ }
 }
 
-// Passage jour/nuit choisi à la main : le nouveau thème descend du haut de l'écran comme un rideau au bord adouci
+// Passage jour/nuit choisi à la main : le nouveau thème balaie l'écran en diagonale, d'un coin à l'autre
 // (transition de vue, voir styles.css). Sans l'API, avec moins d'animations ou sans changement visible : immédiat.
 function paintAnimated(t: Theme) {
   const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };

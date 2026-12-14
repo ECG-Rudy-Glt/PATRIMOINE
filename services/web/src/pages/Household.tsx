@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { api, Account, Person } from "../api";
 import { useFetch } from "../useFetch";
 import { ACCOUNT_TYPES, money, pretty } from "../format";
@@ -55,7 +56,7 @@ export default function Household() {
       {!!orphans.length && (
         <div className="card mb-16">
           <h2>Sans titulaire <span className="sub">{orphans.length} compte(s)</span></h2>
-          {orphans.map((a) => <AccountRow key={`${a.id}-${a.balance}`} account={a} run={run} persons={persons.data!} />)}
+          {orphans.map((a) => <AccountRow key={a.id} account={a} run={run} persons={persons.data!} />)}
         </div>
       )}
       <AddPerson first={!persons.data.length} run={run} />
@@ -100,7 +101,7 @@ function PersonCard({ person, persons, accounts, run }: { person: Person; person
         <button className="ghost" onClick={remove}>Supprimer la personne</button>
       </div>
 
-      {mine.map((a) => <AccountRow key={`${a.id}-${a.balance}`} account={a} person={person} persons={persons} run={run} />)}
+      {mine.map((a) => <AccountRow key={a.id} account={a} person={person} persons={persons} run={run} />)}
 
       <div className="acct-meta mt-12 mb-6">Ajouter un compte à {person.name}</div>
       <div className="chips">
@@ -109,6 +110,7 @@ function PersonCard({ person, persons, accounts, run }: { person: Person; person
             aria-pressed={preset?.label === x.label} onClick={() => setPreset(x)}>+ {x.label}</button>
         ))}
       </div>
+      <div className="mt-8"><Link to={`/banques?personne=${person.id}`} className="btn ghost">Connecter une banque pour {person.name}</Link></div>
       {preset && <NewAccount key={preset.label} preset={preset} person={person} persons={persons} run={run} close={() => setPreset(null)} />}
 
       {!!others.length && (
@@ -167,6 +169,7 @@ function NewAccount({ preset, person, persons, run, close }: {
 
 /** Une ligne de compte, dans la carte d'une personne (`person`) ou dans « Sans titulaire ». */
 function AccountRow({ account: a, person, persons, run }: { account: Account; person?: Person; persons: Person[]; run: Run }) {
+  const [editing, setEditing] = useState(false);
   const manual = a.source === "manuel";
   const co = a.holders.filter((h) => h.person_id !== person?.id).map((h) => h.name);
   return (
@@ -180,24 +183,54 @@ function AccountRow({ account: a, person, persons, run }: { account: Account; pe
         </div>
         <b>{money(a.balance)}</b>
       </div>
-      <div className="line gap-8 mt-6">
-        {manual && (
-          <input inputMode="decimal" defaultValue={a.balance ?? ""} aria-label={`Solde de ${a.name}`}
-            onBlur={(e) => {
-              const v = toNumber(e.target.value);
-              if (!Number.isNaN(v) && v !== Number(a.balance)) run(() => api.setBalance(a.id, v));
-            }} />
-        )}
-        {person
-          ? <button className="ghost" onClick={() => run(() => api.setHolders(a.id, holderIds(a).filter((x) => x !== person.id)))}>Détacher</button>
-          : !!persons.length && (
-            <select value="" aria-label={`Titulaire de ${a.name}`} onChange={(e) => run(() => api.setHolders(a.id, [Number(e.target.value)]))}>
-              <option value="" disabled>Rattacher à…</option>
-              {persons.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          )}
-        {manual && <button className="ghost" onClick={() => window.confirm(`Supprimer « ${a.name} » et son historique ?`) && run(() => api.deleteAccount(a.id))}>Supprimer</button>}
-      </div>
+      {editing ? <EditAccount account={a} run={run} close={() => setEditing(false)} /> : (
+        <div className="line gap-8 mt-6">
+          <button className="ghost" onClick={() => setEditing(true)}>Modifier</button>
+          {person
+            ? <button className="ghost" onClick={() => run(() => api.setHolders(a.id, holderIds(a).filter((x) => x !== person.id)))}>Détacher</button>
+            : !!persons.length && (
+              <select value="" aria-label={`Titulaire de ${a.name}`} onChange={(e) => run(() => api.setHolders(a.id, [Number(e.target.value)]))}>
+                <option value="" disabled>Rattacher à…</option>
+                {persons.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            )}
+          {manual && <button className="ghost" onClick={() => window.confirm(`Supprimer « ${a.name} » et son historique ?`) && run(() => api.deleteAccount(a.id))}>Supprimer</button>}
+        </div>
+      )}
     </section>
+  );
+}
+
+function EditAccount({ account: a, run, close }: { account: Account; run: Run; close: () => void }) {
+  const manual = a.source === "manuel";
+  const [name, setName] = useState(a.name);
+  const [type, setType] = useState<string>(a.type);
+  const [institution, setInstitution] = useState(a.institution ?? "");
+  const [balance, setBalance] = useState(String(a.balance ?? ""));
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const ok = await run(async () => {
+      await api.editAccount(a.id, { name, type, institution });
+      if (manual && toNumber(balance) !== Number(a.balance)) await api.setBalance(a.id, toNumber(balance));
+    });
+    if (ok) close();
+  };
+  return (
+    <form className="stack mt-10" onSubmit={submit}>
+      <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Nom du compte" placeholder="Nom du compte" />
+      {manual && (
+        <>
+          <input inputMode="decimal" value={balance} onChange={(e) => setBalance(e.target.value)} aria-label="Solde actuel" placeholder="Solde actuel (€)" />
+          <select value={type} onChange={(e) => setType(e.target.value)} aria-label="Type de compte">
+            {Object.entries(ACCOUNT_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+          <input value={institution} onChange={(e) => setInstitution(e.target.value)} aria-label="Banque" placeholder="Banque (facultatif)" />
+        </>
+      )}
+      <div className="line gap-6">
+        <button type="submit" className="primary" disabled={!name.trim() || Number.isNaN(toNumber(balance))}>Enregistrer</button>
+        <button type="button" className="ghost" onClick={close}>Annuler</button>
+      </div>
+    </form>
   );
 }

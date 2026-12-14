@@ -497,6 +497,12 @@ class NewAccountIn(BaseModel):
     holders: list[int] = []
 
 
+class AccountEditIn(BaseModel):
+    name: str
+    type: Literal["courant", "livret", "pea", "assurance_vie", "per", "cto", "immobilier", "autre"]
+    institution: str | None = None
+
+
 class BalanceIn(BaseModel):
     balance: Decimal
 
@@ -529,6 +535,24 @@ def add_account(a: NewAccountIn):
         _write_holders(c, acc_id, equal_shares(sorted(set(a.holders))))
         _set_balance(c, acc_id, a.balance)
     return {"id": acc_id}
+
+
+@app.put("/accounts/{account_id}")
+def edit_account(account_id: int, a: AccountEditIn):
+    """Nom libre pour tout compte (gardé aux synchros suivantes) ; type et banque pour les comptes saisis à la main."""
+    name = a.name.strip()
+    if not name:
+        raise HTTPException(422, "Nom du compte requis")
+    with pool.connection() as c:
+        row = c.execute(
+            """UPDATE accounts SET name_locked = name_locked OR name <> %(name)s, name = %(name)s,
+                      type = CASE WHEN source = 'manuel' THEN %(type)s::account_type ELSE type END,
+                      institution = CASE WHEN source = 'manuel' THEN NULLIF(%(inst)s, '') ELSE institution END
+               WHERE id = %(id)s RETURNING id""",
+            {"name": name, "type": a.type, "inst": (a.institution or "").strip(), "id": account_id}).fetchone()
+        if not row:
+            raise HTTPException(404, "Compte introuvable")
+    return {"ok": True}
 
 
 @app.post("/accounts/{account_id}/balance")

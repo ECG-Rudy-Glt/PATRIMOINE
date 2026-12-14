@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, BankSession, WebBank, WebStart } from "../api";
+import { Account, api, BankSession, WebBank, WebStart } from "../api";
 import { useFetch } from "../useFetch";
 import { date, dateTime, pretty } from "../format";
 import { ErrorState, LoadingState } from "../components/ui";
@@ -18,8 +18,18 @@ function expiry(s: BankSession): [Level, string] {
 
 export default function Banks() {
   const [params, setParams] = useSearchParams();
-  const sessions = useFetch(api.bankSessions);
+  const [tick, setTick] = useState(0);
+  const sessions = useFetch(api.bankSessions, [tick]);
+  const accounts = useFetch(api.accounts, [tick]);
   const persons = useFetch(api.persons);
+  const refresh = () => setTick((n) => n + 1);
+  // retour de la banque : la première synchro tourne en arrière-plan, la liste est relue jusqu'à l'arrivée des comptes
+  const waiting = !!params.get("ok") && tick < 40 && !!sessions.data?.some((s) => s.accounts.some((a) => !a.account_id));
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setTimeout(refresh, 3000);
+    return () => clearTimeout(t);
+  }, [waiting, tick]);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -50,7 +60,7 @@ export default function Banks() {
               <b>{ok}</b> connectée : {params.get("comptes")} compte(s), accès jusqu'au {date(params.get("jusqu"))}.
               {params.get("comptes") === "0"
                 ? " Aucun compte renvoyé : déclarer les comptes dans le portail Enable Banking (« Link accounts »), puis renouveler."
-                : " Première synchronisation en cours (quelques secondes à quelques minutes)."}
+                : " Première synchronisation en cours (quelques secondes à quelques minutes), puis indiquez ci-dessous à qui est chaque compte."}
             </> : erreur}
           </span>
           <button className="ghost" aria-label="Fermer" onClick={() => setParams({}, { replace: true })}>✕</button>
@@ -71,7 +81,10 @@ export default function Banks() {
                       <b className="fs-15">{s.bank}</b>
                       <div className="acct-meta mt-2">
                         {s.accounts.length ? s.accounts.map((a) => (
-                          <span key={a.uid} className="d-block">{a.name ? pretty(a.name) : "Compte en attente de synchro"}{a.holders ? ` · ${a.holders}` : ""}</span>
+                          <div key={a.uid} className="mb-8">
+                            <span className="d-block">{a.name ? pretty(a.name) : "Compte en attente de synchro"}</span>
+                            <Owners account={accounts.data?.find((x) => x.id === a.account_id)} persons={persons.data ?? []} onChange={refresh} />
+                          </div>
                         )) : "Aucun compte renvoyé (voir « Link accounts »)"}
                       </div>
                     </div>
@@ -125,6 +138,28 @@ export default function Banks() {
   );
 }
 
+/** À qui est ce compte ? Un toucher rattache ou détache ; plusieurs personnes = compte commun. */
+function Owners({ account, persons, onChange }: {
+  account: Account | undefined; persons: { id: number; name: string }[]; onChange: () => void }) {
+  const [busy, setBusy] = useState(false);
+  if (!account) return null;                 // pas encore synchronisé
+  if (!persons.length) return <Link to="/foyer" className="acct-meta">Ajouter les personnes du foyer pour le rattacher</Link>;
+  const held = account.holders.map((h) => h.person_id);
+  const toggle = async (id: number) => {
+    setBusy(true);
+    try { await api.setHolders(account.id, held.includes(id) ? held.filter((x) => x !== id) : [...held, id]); onChange(); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="chips" role="group" aria-label={`Titulaires de ${account.name}`}>
+      {persons.map((p) => (
+        <button key={p.id} type="button" disabled={busy} aria-pressed={held.includes(p.id)}
+          className={held.includes(p.id) ? "chip on" : "chip"} onClick={() => toggle(p.id)}>{held.includes(p.id) ? "✓" : "+"} {p.name}</button>
+      ))}
+    </div>
+  );
+}
+
 function AddBank({ persons, busy, onStart }: {
   persons: { id: number; name: string }[]; busy: string | null; onStart: (bank: string, holders: number[], country: string) => void;
 }) {
@@ -135,7 +170,8 @@ function AddBank({ persons, busy, onStart }: {
   const banks = useFetch(() => api.aspsps(country), [country]);
   const [q, setQ] = useState("");
   const [bank, setBank] = useState("");
-  const [holders, setHolders] = useState<number[]>([]);
+  const [params] = useSearchParams();
+  const [holders, setHolders] = useState<number[]>(() => (params.get("personne") ? [Number(params.get("personne"))] : []));
   const list = useMemo(() => {
     const t = q.trim().toLocaleLowerCase("fr-FR");
     return (banks.data ?? []).filter((b) => !t || b.name.toLocaleLowerCase("fr-FR").includes(t));
@@ -158,7 +194,7 @@ function AddBank({ persons, busy, onStart }: {
           </select>
           {picked && <div className="acct-meta">Consentement maximal chez cette banque : {picked.max_days} jours.</div>}
           <div>
-            <div className="acct-meta mb-6">Titulaire(s) des comptes (compte joint : cocher les deux)</div>
+            <div className="acct-meta mb-6">Titulaire(s), facultatif : modifiable compte par compte après la connexion</div>
             {!persons.length && <Link to="/foyer" className="acct-meta">Ajouter d'abord les personnes du foyer</Link>}
             <div className="toolbar mb-0">
               {persons.map((p) => (
@@ -169,7 +205,7 @@ function AddBank({ persons, busy, onStart }: {
             </div>
           </div>
           <div>
-            <button className="primary" disabled={!bank || !holders.length || !!busy} onClick={() => onStart(bank, holders, country)}>
+            <button className="primary" disabled={!bank || !!busy} onClick={() => onStart(bank, holders, country)}>
               {busy === "add" ? "Redirection vers la banque…" : "Ajouter une banque"}
             </button>
           </div>
@@ -283,7 +319,7 @@ function SiteBank({ b, persons, onChange }: { b: WebBank; persons: { id: number;
             ))}
           </div>
           <div className="line gap-6">
-            <button className="primary" disabled={busy || !login.trim() || (!ce && !password) || !holders.length} onClick={begin}>
+            <button className="primary" disabled={busy || !login.trim() || (!ce && !password)} onClick={begin}>
               {busy ? "Connexion…" : "Continuer"}</button>
             <button className="ghost" onClick={reset}>Annuler</button>
           </div>
