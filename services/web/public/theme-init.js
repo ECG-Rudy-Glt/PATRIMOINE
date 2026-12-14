@@ -10,6 +10,9 @@
   }
   var dark = mode === "dark" || (mode === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
+  // iPhone (app installée) : en nuit, la page passe sous la barre d'état, sinon iOS la laisse blanche
+  var bar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+  if (bar && dark) bar.content = "black-translucent";
   if (mode !== "auto") {
     var metas = document.querySelectorAll('meta[name="theme-color"]');
     if (metas.length === 2) { metas[0].media = dark ? "not all" : "all"; metas[1].media = dark ? "all" : "not all"; }

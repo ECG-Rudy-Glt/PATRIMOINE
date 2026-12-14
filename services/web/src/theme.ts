@@ -10,11 +10,16 @@ function paint(t: Theme) {
   const r = resolve(t);
   document.documentElement.dataset.theme = r;
   const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
-  metas.forEach((m, i) => {
+  // balises recréées : iOS ignore souvent une simple modification de la couleur
+  metas.forEach((old, i) => {
     const scheme = i === 0 ? "light" : "dark";   // ordre de index.html : clair puis sombre
+    const m = old.cloneNode() as HTMLMetaElement;
     if (t === "auto") { m.media = `(prefers-color-scheme: ${scheme})`; m.content = colors[scheme]; }
     else { m.removeAttribute("media"); m.content = colors[r]; }
+    old.replaceWith(m);
   });
+  const bar = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-status-bar-style"]');
+  if (bar) bar.content = r === "dark" ? "black-translucent" : "default";
 }
 
 let listener: (() => void) | null = null;

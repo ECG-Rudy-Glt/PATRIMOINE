@@ -6,7 +6,7 @@
    encore à refaire (phase 2/3). Aucune valeur de couleur en dur ici : tout passe par les tokens.
    ========================================================================================================= */
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; background-color: var(--bg-base); }
 body { margin: 0; background-color: var(--bg-base); color: var(--ink); font: 400 var(--fs-md)/1.5 var(--font);
   font-feature-settings: "ss01", "cv11"; -webkit-font-smoothing: antialiased; min-height: 100vh; }
 body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: var(--bg-image); pointer-events: none; }
