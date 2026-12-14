@@ -110,9 +110,9 @@ export default function Budget() {
       <Caps person={person} />
       <RecurringList person={person} />
       <Partage />
-      <div className="h-16" />
+      <div className="vsp-16" />
       <Avoidable person={person} />
-      <div className="h-16" />
+      <div className="vsp-16" />
       <Savings />
     </>
   );
@@ -313,9 +313,9 @@ function PartialBudget({ person }: { person: number | null }) {
         </div>
       )}
       <Partage />
-      <div className="h-16" />
+      <div className="vsp-16" />
       <Avoidable person={person} />
-      <div className="h-16" />
+      <div className="vsp-16" />
       <Savings />
     </>
   );

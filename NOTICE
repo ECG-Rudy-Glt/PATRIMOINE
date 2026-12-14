@@ -10,3 +10,5 @@ services/web/package-lock.json et desktop/package-lock.json.
 Option « sites » (docker-compose.yml, profil sites) : les conteneurs caisse-epargne-auth et cic-auth du projet
 Picsou (https://github.com/Cloeille/picsou-finance, Apache 2.0 + Commons Clause) sont téléchargés depuis leur
 registre, non modifiés ; ils ne sont pas distribués avec ce dépôt et aucun de leurs fichiers n'y est copié.
+
+services/web/src/components/liquid-glass : Liquid Glass UI, https://github.com/bilalgursen/liquid-glass (licence MIT, voir LICENSE dans ce dossier).

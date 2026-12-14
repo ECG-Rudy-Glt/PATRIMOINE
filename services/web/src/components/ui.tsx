@@ -1,5 +1,5 @@
 // Composants de base du design system (voir styles.css) : un composant par variante, plus de styles en ligne dans les pages.
-import { ButtonHTMLAttributes, CSSProperties, ReactNode, useEffect, useRef, useState } from "react";
+import { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import Icon from "./Icon";
 import { moneyParts } from "../format";
@@ -28,35 +28,8 @@ export function Button({ variant = "default", size, className, ...p }: ButtonHTM
   return <button type="button" className={cx(variant !== "default" && variant, size, className)} {...p} />;
 }
 
-/* ---- Segmented : sélecteur unique (portée, onglets, thème, vue) ---- */
-export function Segmented<T extends string | number | null>({ value, onChange, options, label, role = "radio", fill, className }: {
-  value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; title?: string }[]; label: string;
-  role?: "radio" | "tab"; fill?: boolean; className?: string;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const idx = options.findIndex((o) => o.value === value);
-  // onglets plus larges que l'écran : l'onglet actif reste visible
-  useEffect(() => { ref.current?.querySelector<HTMLElement>("button.on")?.scrollIntoView({ block: "nearest", inline: "center" }); }, [value]);
-  // flèches gauche/droite : déplace la sélection (radiogroup / tablist)
-  const key = (e: React.KeyboardEvent) => {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    e.preventDefault();
-    const n = (idx + (e.key === "ArrowRight" ? 1 : -1) + options.length) % options.length;
-    onChange(options[n].value);
-    requestAnimationFrame(() => ref.current?.querySelectorAll("button")[n]?.focus());
-  };
-  return (
-    <div ref={ref} className={cx("seg", fill && "fill", className)} role={role === "radio" ? "radiogroup" : "tablist"} aria-label={label} onKeyDown={key}>
-      {options.map((o, i) => {
-        const on = o.value === value;
-        return (
-          <button key={String(o.value)} type="button" role={role === "radio" ? "radio" : "tab"} {...(role === "radio" ? { "aria-checked": on } : { "aria-selected": on })}
-            tabIndex={on || (idx < 0 && i === 0) ? 0 : -1} title={o.title} className={on ? "on" : ""} onClick={() => onChange(o.value)}>{o.label}</button>
-        );
-      })}
-    </div>
-  );
-}
+/* ---- Segmented : sélecteur unique (portée, onglets, thème, vue) : verre liquide, voir components/glass ---- */
+export { Segmented } from "./glass/Segmented";
 
 /* ---- ProgressBar : seule barre de l'app ; `mark` = repère en %, `color` = série ---- */
 export function ProgressBar({ value, mark, state, color, thin, label }: {
@@ -108,41 +81,15 @@ export function ListItem({ icon, title, meta, amount, sub, subTone, to }: {
   return to ? <Link to={to} className="it">{inner}</Link> : <div className="it">{inner}</div>;
 }
 
-/* ---- ActionBar : pilule d'actions, bouton central « + » (menu d'actions réelles) ---- */
-export function ActionBar({ left, right, menu }: {
-  left: { to: string; label: string; icon: string }; right: { to: string; label: string; icon: string };
-  menu: { to: string; label: string; icon: string }[];
-}) {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener("keydown", esc); document.addEventListener("mousedown", away);
-    box.current?.querySelector<HTMLElement>("a")?.focus();
-    return () => { document.removeEventListener("keydown", esc); document.removeEventListener("mousedown", away); };
-  }, [open]);
-  return (
-    <div className="actionbar" ref={box}>
-      <Link to={left.to}><Icon name={left.icon} size={17} />{left.label}</Link>
-      <button type="button" className="mid" aria-haspopup="menu" aria-expanded={open} aria-label="Plus d'actions" onClick={() => setOpen((o) => !o)}><Icon name="plus" size={22} /></button>
-      <Link to={right.to}>{right.label}<Icon name={right.icon} size={16} /></Link>
-      {open && (
-        <div className="menu" role="menu" onClick={() => setOpen(false)}>
-          {menu.map((m) => <Link key={m.to + m.label} role="menuitem" to={m.to}><Icon name={m.icon} size={18} />{m.label}</Link>)}
-        </div>
-      )}
-    </div>
-  );
-}
+/* ---- ActionBar : deux boutons de verre et le « + » au menu qui s'étire (components/glass) ---- */
+export { ActionBar } from "./glass/ActionBar";
 
 /* ---- États : chargement, erreur (avec Réessayer), vide ---- */
 export function Skeleton({ lines = 2 }: { lines?: number }) {
   return <div className="card skel-card" aria-hidden>{Array.from({ length: lines + 1 }, (_, i) => <div key={i} className="skeleton" />)}</div>;
 }
 export function LoadingState({ label = "Chargement…" }: { label?: string }) {
-  return <div role="status" aria-live="polite"><span className="sr">{label}</span><Skeleton /><div className="h-12" /><Skeleton lines={3} /></div>;
+  return <div role="status" aria-live="polite"><span className="sr">{label}</span><Skeleton /><div className="vsp-12" /><Skeleton lines={3} /></div>;
 }
 export function ErrorState({ error, onRetry, what = "ces données" }: { error: string; onRetry?: () => void; what?: string }) {
   return (

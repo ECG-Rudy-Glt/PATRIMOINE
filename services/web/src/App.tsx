@@ -69,7 +69,7 @@ export default function App() {
   const events = useFetch(api.alertEvents);
   const ha = useFetch(api.haIntegration);
   const [theme, setTheme] = useState<Theme>(savedTheme);
-  const pickTheme = (t: Theme) => { setTheme(t); applyTheme(t); };
+  const pickTheme = (t: Theme) => { setTheme(t); applyTheme(t, true); };
   const closeMore = useCallback(() => setMore(false), []);
   const unread = events.data?.unread;
   // Foyer = le compte commun seul ; chaque personne = ses comptes personnels, séparés ; Tous = vue d'ensemble

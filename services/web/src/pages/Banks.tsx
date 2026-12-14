@@ -128,7 +128,10 @@ export default function Banks() {
 function AddBank({ persons, busy, onStart }: {
   persons: { id: number; name: string }[]; busy: string | null; onStart: (bank: string, holders: number[], country: string) => void;
 }) {
-  const [country, setCountry] = useState(() => navigator.language.split("-")[1]?.toUpperCase() || "FR");
+  const [country, setCountry] = useState(() => {
+    const region = navigator.language.split("-")[1]?.toUpperCase() ?? "";
+    return COUNTRIES.includes(region) ? region : "FR";
+  });
   const banks = useFetch(() => api.aspsps(country), [country]);
   const [q, setQ] = useState("");
   const [bank, setBank] = useState("");

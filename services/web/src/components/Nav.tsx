@@ -61,20 +61,7 @@ export function Sidebar({ items, unread, haUrl, theme, onTheme }: { items: NavIt
   );
 }
 
-export function BottomNav({ tabs, moreOpen, onMore, unread }: { tabs: NavItem[]; moreOpen: boolean; onMore: () => void; unread?: number }) {
-  return (
-    <nav className="tabbar" aria-label="Navigation principale">
-      {tabs.map((n) => (
-        <NavLink key={n.to} to={n.to} end={n.to === "/"} className={({ isActive }) => "tab" + (isActive ? " active" : "")}>
-          <Icon name={n.icon} size={20} /><span>{n.label}</span>
-        </NavLink>
-      ))}
-      <button type="button" className={"tab" + (moreOpen ? " active" : "")} aria-haspopup="dialog" aria-expanded={moreOpen} onClick={onMore}>
-        <Icon name="more" size={20} /><span>Plus</span><Unread n={unread} />
-      </button>
-    </nav>
-  );
-}
+export { TabBar as BottomNav } from "./glass/TabBar";
 
 // Feuille « Plus » : focus piégé, Échap et clic sur le fond ferment, le focus revient sur le bouton d'origine
 export function MoreSheet({ items, unread, haUrl, theme, onTheme, onClose, children }: {

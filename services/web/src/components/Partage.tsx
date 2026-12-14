@@ -36,7 +36,8 @@ export default function Partage() {
       ) : <div className="skeleton w-50p" />}
       {!!cands.length && (
         <>
-          <div className="section-title">À confirmer ({cands.length})</div>
+          <details className="doc mt-12" open={cands.length <= 3}>
+          <summary>À confirmer ({cands.length})</summary>
           <div className="acct-meta mb-6">
             Opérations qui ressemblent à une dépense partagée (voyage, billetterie) ou à un remboursement entre vous. Rien n'est compté tant que vous n'avez pas confirmé.
           </div>
@@ -55,17 +56,20 @@ export default function Partage() {
               <div className="avoid-num"><b className={c.amount < 0 ? "neg" : "pos"}>{signed(c.amount)}</b></div>
             </div>
           ))}
+          </details>
         </>
       )}
       {!!(sh.data?.items ?? []).length && (
         <>
-          <div className="section-title">Déjà classées</div>
+          <details className="doc mt-12">
+          <summary>Déjà classées ({(sh.data?.items ?? []).length})</summary>
           {(sh.data?.items ?? []).map((c) => (
             <div className="line divrow tight" key={c.tx_id}>
               <span>{date(c.booked_on)} · {c.label} <span className="acct-meta">· {c.kind === "depense" ? "dépense du foyer" : "remboursement"}</span></span>
               <button className="ghost" disabled={busy === c.tx_id} onClick={() => act(c.tx_id, null)}>Retirer</button>
             </div>
           ))}
+          </details>
         </>
       )}
     </div>

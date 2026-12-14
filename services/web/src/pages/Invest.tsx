@@ -33,7 +33,7 @@ export default function Invest() {
         </div>
       </div>
       <div className="tabs-row">
-        <Segmented role="tab" label="Sections des placements" value={tab} onChange={setTab} options={TABS.map((t) => ({ value: t, label: t }))} />
+        <Segmented label="Sections des placements" value={tab} onChange={setTab} options={TABS.map((t) => ({ value: t, label: t }))} />
       </div>
       {tab === "Portefeuille" && <Portfolio />}
       {tab === "Allocation" && <Allocation />}

@@ -1,6 +1,8 @@
+import { ConfirmSlide } from "../components/glass/ConfirmSlide";
 import { useState } from "react";
 import { api, Analysis, Fact } from "../api";
 import { useFetch } from "../useFetch";
+import { usePerson } from "../person";
 import { dateTime, num, usd, money0 } from "../format";
 import { Button, Card, Chip, ErrorState, LoadingState, ProgressBar } from "../components/ui";
 import Status, { Level } from "../components/Status";
@@ -24,7 +26,14 @@ const loadLater = (): number[] => { try { return JSON.parse(localStorage.getItem
 export default function Advice() {
   const [reload, setReload] = useState(0);
   const status = useFetch(api.advisorStatus, [reload]);
-  const list = useFetch(api.analyses, [reload]);
+  const all = useFetch(api.analyses, [reload]);
+  // le conseiller analyse « Tous » (compte commun compris), puis chaque personne ; le Foyer reprend l'analyse d'ensemble
+  const { person } = usePerson();
+  const scope = person === -1 ? null : person;
+  const shown = all.data?.filter((a) => a.person_id === scope);
+  const list = { ...all, data: shown };
+  const persons = useFetch(api.persons);
+  const who = scope === null ? "tous les comptes" : persons.data?.find((x) => x.id === scope)?.name ?? "…";
   const ctx = useFetch(api.advisorContext, [reload]);
   const docs = useFetch(api.advisorDocs, [reload]);
   const [writing, setWriting] = useState(false);
@@ -47,13 +56,14 @@ export default function Advice() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
+  // la promesse du vrai travail : le pouce de verre reste « en cours » jusqu'au bout et revient en cas d'échec
   const ask = async () => {
     setBusy(true); setMsg(null);
     try {
-      const r = await api.runAdvisor(null);
+      const r = await api.runAdvisor(scope);
       setMsg(r.skipped ? "Rien de nouveau à analyser." : `Analyse terminée${r.warnings?.length ? ` (${r.warnings.length} avertissement(s))` : ""}.`);
       setReload((n) => n + 1);
-    } catch (e) { setMsg(String(e)); } finally { setBusy(false); }
+    } catch (e) { setMsg(String(e)); throw e; } finally { setBusy(false); }
   };
   const pending = status.data?.scopes.flatMap((s) => s.pending_triggers) ?? [];
   const spend = status.data?.spend;
@@ -75,9 +85,9 @@ export default function Advice() {
         {spend && <div className="mw-260 mx-auto mt-10"><ProgressBar thin value={(spend.spent / Math.max(spend.budget, 0.01)) * 100} state={spend.blocked ? "over" : spend.spent / spend.budget > 0.8 ? "near" : undefined} label="Dépense API du mois" /></div>}
         <p className="sub mx-auto mt-10 mw-52ch">Claude interprète tes chiffres réels : il ne calcule rien, chaque conseil cite les chiffres sur lesquels il s'appuie. Rien n'est exécuté.</p>
         <div className="mt-12">
-          <Button variant="primary" disabled={busy || !status.data?.configured || !!spend?.blocked} onClick={ask}>
-            {busy ? "Analyse en cours… (1 à 2 min)" : "Demander un avis"}
-          </Button>
+          <ConfirmSlide disabled={!status.data?.configured || !!spend?.blocked} onConfirm={ask}
+            pendingLabel="Analyse en cours" successLabel="Analyse terminée" errorLabel="Échec, glisser pour réessayer">Glisser pour demander un avis</ConfirmSlide>
+          {busy && <p className="sub mt-6">L'analyse prend 1 à 2 minutes.</p>}
         </div>
       </div>
 
@@ -104,13 +114,18 @@ export default function Advice() {
             </div>
           </div>
           <div className="line gap-8">
-            {!!strategie?.content && <button onClick={download}>Télécharger (.md)</button>}
+            {!!strategie?.content && <button onClick={download} title="Télécharger le document (.md)">Télécharger</button>}
             <button className="primary" disabled={writing || !status.data?.configured || !!spend?.blocked} onClick={writeStrategy}>
-              {writing ? "Rédaction en cours… (1 à 3 min)" : strategie?.content ? "Actualiser (≈ 0,30 $)" : "Rédiger (≈ 0,30 $)"}
+              {writing ? "Rédaction en cours… (1 à 3 min)" : strategie?.content ? "Actualiser · 0,30 $" : "Rédiger · 0,30 $"}
             </button>
           </div>
         </div>
-        {strategie?.content ? <Markdown text={strategie.content} /> : <div className="empty">Pas encore de document. Cliquez sur « Rédiger » : le conseiller rédige la stratégie en une à trois minutes.</div>}
+        {strategie?.content ? (
+          <details className="doc">
+            <summary>Lire la stratégie</summary>
+            <Markdown text={strategie.content} />
+          </details>
+        ) : <div className="empty">Pas encore de document. Cliquez sur « Rédiger » : le conseiller rédige la stratégie en une à trois minutes.</div>}
         <details>
           <summary className="sub">Notes de marché et hypothèses utilisées (modifiables)</summary>
           <div className="stack gap-10 mt-8">
@@ -155,13 +170,24 @@ export default function Advice() {
         </div>
       </details>
 
+      <h2 className="section-title mt-18">Analyses · {who}</h2>
+      {person === -1 && <p className="sub mb-10">Le compte commun est analysé avec l'ensemble des comptes : voici l'analyse « Tous ».</p>}
       {list.error && <ErrorState error={list.error} what="les analyses" onRetry={() => setReload((n) => n + 1)} />}
       {list.data && !list.data.length && (
-        <div className="card empty">Aucune analyse pour l'instant. Elles se lancent seules sur des faits précis (fin de cycle, plafond dépassé, objectif hors de portée…) ou à la demande.</div>
+        <div className="card empty">Aucune analyse pour {who} pour l'instant. Elles se lancent seules sur des faits précis (fin de cycle, plafond dépassé, objectif hors de portée…) ou à la demande.</div>
       )}
+      {/* la dernière analyse en entier, les précédentes repliées : sur téléphone la page restait interminable */}
       <div className="convo">
-        {list.data?.map((a) => <AnalysisCard key={a.id} a={a} later={later} snooze={snooze} onChange={() => setReload((n) => n + 1)} />)}
+        {list.data?.slice(0, 1).map((a) => <AnalysisCard key={a.id} a={a} later={later} snooze={snooze} onChange={() => setReload((n) => n + 1)} />)}
       </div>
+      {!!list.data && list.data.length > 1 && (
+        <details className="card older mt-12">
+          <summary>Analyses précédentes ({list.data.length - 1})</summary>
+          <div className="convo mt-12">
+            {list.data.slice(1).map((a) => <AnalysisCard key={a.id} a={a} later={later} snooze={snooze} onChange={() => setReload((n) => n + 1)} />)}
+          </div>
+        </details>
+      )}
     </>
   );
 }
@@ -175,9 +201,12 @@ function AnalysisCard({ a, later, snooze, onChange }: { a: Analysis; later: numb
       <div className="bub a">
         <p className="m-0">{a.payload.synthese}</p>
         {!!a.payload.sources?.length && (
-          <ul className="src" aria-label="Sources du contexte économique">
-            {a.payload.sources.map((s) => <li key={s.url}><a href={s.url} target="_blank" rel="noreferrer noopener" title={s.title}>{s.title}</a></li>)}
-          </ul>
+          <details className="src-box">
+            <summary>Sources ({a.payload.sources.length})</summary>
+            <ul className="src" aria-label="Sources du contexte économique">
+              {a.payload.sources.map((s) => <li key={s.url}><a href={s.url} target="_blank" rel="noreferrer noopener">{s.title}</a></li>)}
+            </ul>
+          </details>
         )}
       </div>
       {a.items.map(({ id, item, status, feedback }) => <Item key={id} id={id} r={item} facts={a.facts} status={status} feedback={feedback}

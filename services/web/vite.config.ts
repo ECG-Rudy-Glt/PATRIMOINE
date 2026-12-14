@@ -1,5 +1,6 @@
 import { defineConfig, Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 import fs from "node:fs";
 import path from "node:path";
 import colors from "./src/theme-colors.json";
@@ -24,7 +25,9 @@ const themeColors = (): Plugin => ({
 });
 
 export default defineConfig({
-  plugins: [react(), themeColors()],
+  plugins: [react(), tailwindcss(), themeColors()],
+  // @/ : alias attendu par Liquid Glass UI (src/components/liquid-glass)
+  resolve: { alias: { "@": path.resolve(__dirname, "src") } },
   build: {
     rolldownOptions: {
       output: {

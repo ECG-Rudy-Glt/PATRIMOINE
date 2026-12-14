@@ -8,13 +8,15 @@
   /* typographie */
   --font: "Geist Variable", "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  --fs-xs: 12px; --fs-sm: 13px; --fs-md: 15px; --fs-lg: 17px; --fs-xl: 22px; --fs-2xl: 30px;
-  --fs-hero: clamp(44px, 13vw, 60px);
+  --fs-xs: 11px; --fs-sm: 12.5px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 19px; --fs-2xl: 26px;
+  --fs-hero: clamp(38px, 11vw, 52px);
   /* espacements */
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px;
   /* rayons */
-  --r-sm: 12px; --r-md: 18px; --r-lg: 24px; --r-pill: 999px;
-  --ease: cubic-bezier(.2, .7, .2, 1);
+  --r-sm: 8px; --r-md: 12px; --r-lg: 14px; --r-pill: 999px;
+  --ease: cubic-bezier(.2, .8, .2, 1);          /* --glass-swap-ease du kit Liquid Glass */
+  --ease-quick: cubic-bezier(.23, 1, .32, 1);
+  --t-swap: .38s; --t-quick: .25s;
   --tap: 44px;
   --nav-h: 66px;
 
@@ -30,27 +32,36 @@
   --hairline: rgba(14, 17, 24, .09); --hairline-strong: rgba(14, 17, 24, .18);
   --track: rgba(14, 17, 24, .10);
 
-  --glass-bg: linear-gradient(160deg, rgba(255, 255, 255, .62), rgba(255, 255, 255, .24));
-  --glass-solid: rgba(255, 255, 255, .86);
-  --glass-border: rgba(255, 255, 255, .85);
-  --glass-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .95), inset 0 -1px 0 rgba(255, 255, 255, .4),
-    inset 1.5px 0 0 rgba(255, 255, 255, .5), inset -1px 0 0 rgba(255, 255, 255, .3), 0 10px 28px rgba(70, 80, 130, .14);
-  --glass-sheen: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, .5) 46%, transparent 60%);
-  --glass-filter: blur(22px) saturate(190%);
-  --nav-bg: linear-gradient(160deg, rgba(255, 255, 255, .7), rgba(255, 255, 255, .34));
-  --nav-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .95), inset 0 -1px 0 rgba(255, 255, 255, .4), 0 14px 32px rgba(70, 80, 130, .24);
-  --nav-on-bg: linear-gradient(160deg, #fff, #e9edf6);
-  --nav-on-ink: #0E1118;
-  --nav-on-shadow: inset 0 1.5px 0 #fff, 0 6px 16px rgba(70, 80, 130, .28);
+  /* verre « clear » : fond blanc translucide, liseré fin, lumière de bord en haut, ombre courte et ombre portée douce */
+  --glass-bg: linear-gradient(180deg, rgba(255, 255, 255, .7), rgba(255, 255, 255, .46));
+  --glass-solid: rgba(255, 255, 255, .9);
+  --glass-border: rgba(14, 17, 24, .07);
+  --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 0 0 1px rgba(255, 255, 255, .35),
+    0 1px 2px rgba(20, 24, 40, .05), 0 10px 26px -12px rgba(40, 50, 90, .22);
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, .55), transparent 38%);
+  --glass-filter: blur(20px) saturate(180%);
+  /* lentille : l'élément choisi d'un sélecteur (pastille de verre surélevée, comme les onglets du kit) */
+  --lens-bg: linear-gradient(180deg, #fff, rgba(255, 255, 255, .86));
+  --lens-ink: #0E1118;
+  --lens-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgba(14, 17, 24, .06), 0 1px 2px rgba(20, 24, 40, .1), 0 6px 16px -6px rgba(20, 24, 40, .28);
+  --focus-ring: #3291FF; --focus-halo: rgba(50, 145, 255, .22);
+  /* rail des sélecteurs : légèrement creusé pour que la lentille ressorte */
+  --seg-bg: linear-gradient(180deg, rgba(14, 17, 24, .055), rgba(14, 17, 24, .03));
+  --seg-shadow: inset 0 1px 2px rgba(14, 17, 24, .06), 0 1px 0 rgba(255, 255, 255, .8);
+  --nav-bg: linear-gradient(160deg, rgba(255, 255, 255, .9), rgba(255, 255, 255, .74));
+  --nav-shadow: inset 0 1px 0 rgba(255, 255, 255, .95), 0 0 0 1px rgba(14, 17, 24, .05), 0 2px 6px rgba(20, 24, 40, .06), 0 16px 34px -14px rgba(40, 50, 90, .34);
+  --nav-on-bg: var(--lens-bg);
+  --nav-on-ink: var(--lens-ink);
+  --nav-on-shadow: var(--lens-shadow);
 
-  /* boutons et pastilles actives : noir métallisé */
-  --btn-bg: linear-gradient(180deg, #2a2f3c, #0b0e14);
+  /* bouton principal : encre teintée unie (material « tinted »), plus de dégradé métallisé */
+  --btn-bg: linear-gradient(180deg, #1F2430, #0E1118);
   --btn-ink: #fff;
-  --btn-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), inset 0 -2px 6px rgba(0, 0, 0, .45), 0 6px 14px rgba(20, 24, 40, .28);
-  --bar-bg: linear-gradient(180deg, #2a2f3c, #0b0e14);
-  --bar-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .28), inset 0 -2px 6px rgba(0, 0, 0, .5), 0 12px 26px rgba(20, 24, 40, .35);
-  --plus-bg: linear-gradient(180deg, #fff, #e6eaf3);
-  --plus-ink: #0E1118;
+  --btn-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), 0 1px 2px rgba(14, 17, 24, .22), 0 8px 18px -8px rgba(14, 17, 24, .45);
+  --bar-bg: var(--nav-bg);
+  --bar-shadow: var(--nav-shadow);
+  --plus-bg: var(--btn-bg);
+  --plus-ink: var(--btn-ink);
 
   /* sémantique sobre */
   --good: #18794E; --warning: #9A6A12; --serious: #B0502B; --critical: #B3261E;
@@ -76,25 +87,31 @@
   --hairline: rgba(255, 255, 255, .11); --hairline-strong: rgba(255, 255, 255, .22);
   --track: rgba(255, 255, 255, .13);
 
-  --glass-bg: linear-gradient(160deg, rgba(255, 255, 255, .09), rgba(255, 255, 255, .035));
+  --glass-bg: linear-gradient(180deg, rgba(255, 255, 255, .085), rgba(255, 255, 255, .04));
   --glass-solid: rgba(30, 32, 44, .92);
-  --glass-border: rgba(255, 255, 255, .14);
-  --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -1px 0 rgba(255, 255, 255, .04), 0 10px 28px rgba(0, 0, 0, .35);
-  --glass-sheen: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, .07) 46%, transparent 60%);
-  --glass-filter: blur(22px) saturate(150%);
-  --nav-bg: linear-gradient(160deg, rgba(40, 42, 58, .78), rgba(24, 26, 38, .72));
-  --nav-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 14px 32px rgba(0, 0, 0, .5);
-  --nav-on-bg: linear-gradient(160deg, #fff, #d5dae8);
-  --nav-on-ink: #12141B;
-  --nav-on-shadow: inset 0 1.5px 0 #fff, 0 6px 16px rgba(0, 0, 0, .45);
+  --glass-border: rgba(255, 255, 255, .1);
+  --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 1px 2px rgba(0, 0, 0, .3), 0 12px 28px -12px rgba(0, 0, 0, .6);
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, .06), transparent 38%);
+  --glass-filter: blur(20px) saturate(150%);
+  --lens-bg: linear-gradient(180deg, rgba(255, 255, 255, .2), rgba(255, 255, 255, .11));
+  --lens-ink: #fff;
+  --lens-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 0 0 1px rgba(255, 255, 255, .07), 0 6px 16px -6px rgba(0, 0, 0, .7);
+  --focus-ring: #5AA9FF; --focus-halo: rgba(90, 169, 255, .28);
+  --seg-bg: linear-gradient(180deg, rgba(0, 0, 0, .22), rgba(0, 0, 0, .12));
+  --seg-shadow: inset 0 1px 2px rgba(0, 0, 0, .3), 0 1px 0 rgba(255, 255, 255, .05);
+  --nav-bg: linear-gradient(160deg, rgba(40, 42, 58, .92), rgba(24, 26, 38, .88));
+  --nav-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 0 0 1px rgba(255, 255, 255, .05), 0 16px 34px -12px rgba(0, 0, 0, .7);
+  --nav-on-bg: var(--lens-bg);
+  --nav-on-ink: var(--lens-ink);
+  --nav-on-shadow: var(--lens-shadow);
 
-  --btn-bg: linear-gradient(180deg, #f6f7fb, #cfd5e4);
+  --btn-bg: linear-gradient(180deg, #FAFBFD, #E2E6EF);
   --btn-ink: #12141B;
-  --btn-shadow: inset 0 1px 0 #fff, inset 0 -2px 6px rgba(20, 24, 40, .18), 0 6px 14px rgba(0, 0, 0, .4);
-  --bar-bg: linear-gradient(160deg, rgba(255, 255, 255, .12), rgba(255, 255, 255, .05));
-  --bar-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 12px 26px rgba(0, 0, 0, .45);
-  --plus-bg: linear-gradient(180deg, #fff, #d9deea);
-  --plus-ink: #12141B;
+  --btn-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(0, 0, 0, .35), 0 8px 18px -8px rgba(0, 0, 0, .7);
+  --bar-bg: var(--nav-bg);
+  --bar-shadow: var(--nav-shadow);
+  --plus-bg: var(--btn-bg);
+  --plus-ink: var(--btn-ink);
 
   --good: #7BE0A6; --warning: #E8B64F; --serious: #F2A07F; --critical: #FF8A80;
   --pos: #7BE0A6; --neg: #F2A07F; --warn: #E8B64F;

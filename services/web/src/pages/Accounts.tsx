@@ -55,7 +55,7 @@ export default function Accounts() {
       <h1 className="sr">Comptes et flux</h1>
       <BigNumber value={total} label={`${data.length} compte(s) suivi(s) · ${person === -1 ? "foyer (compte commun)" : person ? "comptes personnels" : "tous les comptes"}`} size="md" />
       <div className="view-switch">
-        <Segmented fill role="tab" label="Vue des comptes" value={view} onChange={pick} options={VIEWS} />
+        <Segmented fill label="Vue des comptes" value={view} onChange={pick} options={VIEWS} />
       </div>
 
       {view === "comptes" && (

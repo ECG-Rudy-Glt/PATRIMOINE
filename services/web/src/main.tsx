@@ -5,6 +5,7 @@ import App from "./App";
 import { PersonProvider } from "./person";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
+import "./glass.css";
 import "./styles.css";
 import { registerServiceWorker } from "./push";
 import { applyTheme, savedTheme } from "./theme";

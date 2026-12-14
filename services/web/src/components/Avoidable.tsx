@@ -1,3 +1,4 @@
+import Fold from "./Fold";
 import { api } from "../api";
 import { useFetch } from "../useFetch";
 import { money, money0, num, shortDate } from "../format";
@@ -13,8 +14,7 @@ export default function Avoidable({ person }: { person: number | null }) {
   const max = Math.max(1, ...groups.flatMap((g) => g.items.map((i) => i.monthly)));
   if (!groups.length) return <div className="card empty">Rien à signaler sur la période.</div>;
   return (
-    <div className="card">
-      <h2>Dépenses à éviter ou à négocier <span className="sub">{money0(annual)} dépensés par an sur ces postes</span></h2>
+    <Fold title={<>Dépenses à éviter ou à négocier <span className="sub">{money0(annual)} dépensés par an sur ces postes</span></>}>
       <div className="sub mb-10">{a.data.note} Période : {num(a.data.months, 1)} mois.</div>
       {groups.map((g) => (
         <section key={g.key} className="avoid-group">
@@ -39,6 +39,6 @@ export default function Avoidable({ person }: { person: number | null }) {
           ))}
         </section>
       ))}
-    </div>
+    </Fold>
   );
 }

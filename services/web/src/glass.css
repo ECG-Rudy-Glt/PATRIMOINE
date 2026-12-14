@@ -1,0 +1,22 @@
+/* Liquid Glass UI (src/components/liquid-glass, MIT) : Tailwind v4 sert uniquement au kit et aux
+   composants qui l'emploient (src/components/glass). Pas de preflight global : le reste de l'app garde
+   styles.css ; une remise à zéro limitée au kit est faite plus bas, sous les utilitaires. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "./components/liquid-glass";
+@source "./components/glass";
+
+/* `dark:` suit <html data-theme="dark"> (theme.ts), comme le reste de l'app */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+@layer base {
+  :where([data-glass-host], [data-glass-host] *, [data-glass-popup], [data-glass-popup] *, .lgk, .lgk *) {
+    margin: 0; padding: 0; border: 0 solid; box-sizing: border-box;
+  }
+  :where([data-glass-host], [data-glass-popup], .lgk) :where(button, input),
+  :where(button[data-glass-host]) {
+    font: inherit; color: inherit; background: transparent; appearance: none; letter-spacing: inherit;
+  }
+  :where([data-glass-host], [data-glass-popup], .lgk) :where(svg, canvas) { display: block; }
+}

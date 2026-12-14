@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Segmented } from "../components/ui";
 import { api, ImportPreview } from "../api";
 import { date, signed } from "../format";
 import { useFetch } from "../useFetch";
@@ -207,12 +208,7 @@ export default function Export() {
       <div className="card stack gap-16 mw-720">
         <div>
           <div className="kpi-label">Période</div>
-          <div className="seg mt-6" role="radiogroup" aria-label="Période exportée">
-            {PERIODS.map((p) => (
-              <button key={p.m} role="radio" aria-checked={months === p.m} className={months === p.m ? "on" : ""}
-                onClick={() => setMonths(p.m)}>{p.label}</button>
-            ))}
-          </div>
+          <Segmented className="mt-6" label="Période exportée" value={months} onChange={setMonths} options={PERIODS.map((p) => ({ value: p.m, label: p.label }))} />
           <div className="acct-meta mt-6">
             L'historique réellement disponible dépend des comptes (par exemple, un compte récent ou une banque qui limite la profondeur).
           </div>

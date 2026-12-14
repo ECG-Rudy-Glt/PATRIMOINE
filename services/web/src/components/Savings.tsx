@@ -1,3 +1,4 @@
+import Fold from "./Fold";
 import { useState } from "react";
 import { api } from "../api";
 import { useFetch } from "../useFetch";
@@ -17,11 +18,8 @@ export default function Savings() {
   const p = sv.data?.payload;
   const best = (p?.items ?? []).reduce((t, i) => t + Math.max(0, ...i.alternatives.map((a) => a.economie_annuelle ?? 0)), 0);
   return (
-    <div className="card">
-      <h2>
-        Où gagner : alternatives chez la concurrence
-        {best > 0 && <span className="sub">jusqu'à {money0(best)} par an</span>}
-      </h2>
+    <Fold title={<>Où gagner : alternatives chez la concurrence
+        {best > 0 && <span className="sub">jusqu'à {money0(best)} par an</span>}</>}>
       <div className="line ai-flex-start fw gap-12 mb-10">
         <div className="sub grow-300">
           L'IA cherche sur le web, pour chaque contrat récurrent (box, mobiles, assurances, énergie, frais bancaires), des offres équivalentes moins chères.
@@ -72,6 +70,6 @@ export default function Savings() {
           {" "}{p.note} {p.avertissements.join(" ")}
         </div>
       )}
-    </div>
+    </Fold>
   );
 }

@@ -26,8 +26,17 @@ function store(t: Theme) {
   try { document.cookie = `theme=${t}; path=/; max-age=31536000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`; } catch { /* cookies bloqués */ }
 }
 
-export function applyTheme(t: Theme) {
-  paint(t);
+// Passage jour/nuit choisi à la main : le nouveau thème descend du haut de l'écran comme un rideau au bord adouci
+// (transition de vue, voir styles.css). Sans l'API, avec moins d'animations ou sans changement visible : immédiat.
+function paintAnimated(t: Theme) {
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+  const same = document.documentElement.dataset.theme === resolve(t);
+  if (same || !doc.startViewTransition || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return paint(t);
+  doc.startViewTransition(() => paint(t));
+}
+
+export function applyTheme(t: Theme, animate = false) {
+  if (animate) paintAnimated(t); else paint(t);
   // mode auto : suit le réglage du système en direct
   if (listener) dark().removeEventListener("change", listener);
   listener = t === "auto" ? () => paint("auto") : null;

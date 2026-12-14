@@ -1,3 +1,4 @@
+import { ConfirmSlide } from "../components/glass/ConfirmSlide";
 import { useEffect, useState } from "react";
 import { api, Goal, GoalIn } from "../api";
 import { useFetch } from "../useFetch";
@@ -199,9 +200,8 @@ function GoalForm({ initial, id, onClose, onSaved }: { initial: GoalIn; id?: num
       onSaved();
     } catch (e) { setErr(String(e)); }
   };
-  const remove = async () => {
-    if (id && confirm(`Supprimer l'objectif « ${g.name} » ?`)) { await api.deleteGoal(id); onSaved(); }
-  };
+  const [removing, setRemoving] = useState(false);
+  const remove = async () => { if (id) { await api.deleteGoal(id); onSaved(); } };
 
   return (
     <>
@@ -278,9 +278,10 @@ function GoalForm({ initial, id, onClose, onSaved }: { initial: GoalIn; id?: num
         <label className="field"><span>Notes (critères, ville, type de bien…)</span>
           <textarea value={g.notes ?? ""} onChange={(e) => set("notes", e.target.value)} /></label>
 
+        {removing && id && <ConfirmSlide danger resetAfter={0} onConfirm={remove} pendingLabel="Suppression" successLabel="Supprimé">Glisser pour supprimer</ConfirmSlide>}
         {err && <div className="err p-0 ta-left">{err}</div>}
         <div className="line">
-          {id ? <button className="ghost" onClick={remove}>Supprimer</button> : <span />}
+          {id ? <button className="ghost" onClick={() => setRemoving((r) => !r)} aria-expanded={removing}>{removing ? "Garder" : "Supprimer"}</button> : <span />}
           <span className="d-flex gap-8"><button onClick={onClose}>Annuler</button><button className="primary" onClick={save}>Enregistrer</button></span>
         </div>
       </aside>
