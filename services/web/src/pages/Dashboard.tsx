@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useFetch } from "../useFetch";
 import { legendText } from "../components/legend";
 import { date, money, money0, monthLabel, pretty, shortDate, signed } from "../format";
+import SavingsHint from "../components/SavingsHint";
 import Status from "../components/Status";
 import TxTable from "../components/TxTable";
 import { ActionBar, BigNumber, Card, ChartA11y, Chip, ErrorState, LoadingState, ProgressBar, Stat } from "../components/ui";
@@ -88,6 +89,8 @@ export default function Dashboard() {
             menu={[{ to: "/objectifs", label: "Nouvel objectif", icon: "goal" }, { to: "/budget#plafonds", label: "Définir un plafond", icon: "budget" },
               { to: "/banques", label: "Ajouter une banque", icon: "bank" }, { to: "/alertes", label: "Régler une alerte", icon: "bell" }]} />
         </div>
+
+        <div className="full"><SavingsHint compact /></div>
 
         <div className="dash-col">
           <Card data-o="1" title="Cycle en cours" aside={c ? `${shortDate(c.starts)} → ${shortDate(c.ends)}${nextPay && daysToPay != null
@@ -176,6 +179,10 @@ export default function Dashboard() {
               {fc.data.filter((f) => f.joint || !nextPay).slice(0, nextPay ? 1 : 2).map((f) => (
                 <Stat key={f.account_id} label={pretty(f.name)} value={money0(f.projected)}
                   hint={f.projected < 200 ? <Status level={f.projected < 0 ? "critical" : "serious"}>Sous 200 €</Status> : `prévu au ${shortDate(f.ends)} · aujourd'hui ${money0(f.balance)}`} />
+              ))}
+              {fcs.filter((f) => f.card_due).map((f) => (
+                <Stat key={`carte-${f.account_id}`} label="Carte à débit différé" value={money0(f.card_due)}
+                  hint={`${f.card_date ? `à débiter le ${shortDate(f.card_date)}` : "à débiter"} sur « ${pretty(f.name)} »`} />
               ))}
             </div>
           )}

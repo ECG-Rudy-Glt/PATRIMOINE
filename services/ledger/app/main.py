@@ -17,7 +17,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
-from . import ha_push, import_tx, webpush
+from . import ha_push, import_tx, savings, webpush
 
 pool = ConnectionPool(os.environ["DATABASE_URL"], kwargs={"row_factory": dict_row}, open=False)
 app = FastAPI(title="ledger")
@@ -78,7 +78,8 @@ def evaluate_alerts(c, account_id: int) -> list[dict]:
     acc = c.execute(
         """SELECT a.id, a.name, a.institution, a.type, v.balance FROM accounts a
            JOIN LATERAL (SELECT balance FROM valuations WHERE account_id = a.id AND NOT estimated
-                         ORDER BY day DESC LIMIT 1) v ON true WHERE a.id = %s""", (account_id,)).fetchone()
+                         ORDER BY day DESC LIMIT 1) v ON true
+           WHERE a.id = %s AND a.card_mode IS NULL""", (account_id,)).fetchone()
     if not acc:
         return []
     rules = c.execute(
@@ -582,6 +583,7 @@ class HoldersIn(BaseModel):
 def set_holders(account_id: int, body: HoldersIn):
     with pool.connection() as c:
         _write_holders(c, account_id, body.holders)
+        c.execute("SELECT categorize(FALSE)")   # cartes et virements suivent les titulaires (compte personnel ou commun)
     return {"ok": True}
 
 
@@ -723,6 +725,8 @@ def list_transactions(q: str | None = None, account_id: int | None = None, perso
         where.append("t.label ILIKE %s"); args.append(f"%{q}%")
     if account_id:
         where.append("t.account_id = %s"); args.append(account_id)
+    else:       # achats d'une carte à débit immédiat : déjà présents sur son compte
+        where.append("t.account_id NOT IN (SELECT id FROM accounts WHERE card_mode = 'immediat' AND card_of IS NOT NULL)")
     if category:
         where.append("t.category = %s"); args.append(category)
     if direction == "in":
@@ -741,6 +745,18 @@ def list_transactions(q: str | None = None, account_id: int | None = None, perso
             [*args, min(limit, 500), offset],
         ).fetchall()
     return {"total": total, "items": rows}
+
+
+@app.get("/savings/detected")
+def savings_detected(person: int | None = None):
+    """Livrets, PEA, assurance-vie visibles dans les virements mais pas encore suivis."""
+    with pool.connection() as c:
+        moves = c.execute("""SELECT t.label, t.amount, t.booked_on FROM transactions t
+                             JOIN account_weights(%s) w USING (account_id) JOIN accounts a ON a.id = t.account_id
+                             JOIN categories k ON k.code = t.category
+                             WHERE k.kind = 'savings' AND t.pair_id IS NULL AND a.type = 'courant'""", (person,)).fetchall()
+        tracked = c.execute("SELECT type, savings_kind FROM accounts WHERE active AND type NOT IN ('courant', 'autre')").fetchall()
+    return savings.detect(moves, tracked)
 
 
 @app.get("/networth/breakdown")

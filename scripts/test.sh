@@ -37,4 +37,8 @@ psql -c "SELECT count(*) FROM budget_monthly(NULL);" \
      -c "SELECT categorize(FALSE);" \
      -c "SELECT count(*) FROM monthly_reports;" -c "SELECT count(*) FROM shared_items;" -c "SELECT count(*) FROM advisor_savings;" -c "SELECT count(*) FROM push_subscriptions;" >/dev/null
 echo "Fonctions SQL clés : OK"
+for f in db/tests/*.sql; do   # scénarios chiffrés (données fictives, annulés à la fin)
+  psql < "$f" >/dev/null || { echo "ÉCHEC test SQL : $f"; exit 1; }
+  echo "-- $f OK"
+done
 echo "TOUS LES TESTS PASSENT"

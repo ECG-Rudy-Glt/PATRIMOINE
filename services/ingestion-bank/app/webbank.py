@@ -93,7 +93,7 @@ BANKS = {
     "boursobank": _bank(
         "BoursoBank", flow="password", what="Livrets, PEA, compte-titres, assurance-vie et PER.",
         fields=[{"name": "login", "label": "Identifiant client", "kind": "text"}, PASSWORD],
-        params={"login": "customerId", "password": "password"}, institution="BoursoBank",
+        params={"login": "customerId", "password": "password"}, institution=os.environ.get("BOURSO_INSTITUTION", "Boursorama Banque"),
         url=_url("BOURSO_CONNECTEUR_URL", "http://connecteur-bourso:8001")),
     "fortuneo": _bank(
         "Fortuneo", flow="password", what="Livrets, PEA et compte-titres.", fields=[LOGIN, PASSWORD],
@@ -225,6 +225,8 @@ def to_imports(bank: str, payload) -> tuple[list[dict], int]:
     Renvoie (comptes, nombre de contrats ignorés)."""
     accounts = payload.get("accounts", []) if isinstance(payload, dict) else payload
     ignored = len(payload.get("unsupported") or []) if isinstance(payload, dict) else 0
+    if isinstance(payload, dict):      # comptes d'autres banques agrégés par BoursoBank (THIRD_PARTY) : hors sujet
+        ignored += sum(1 for x in payload.get("skipped") or [] if x.get("kind") != "THIRD_PARTY")
     out = []
     for a in accounts:
         kind = a.get("kind") or a.get("type")
@@ -239,7 +241,7 @@ def to_imports(bank: str, payload) -> tuple[list[dict], int]:
         type_, savings = KINDS[kind]
         balance = Decimal(str(a.get("balance") if a.get("balance") is not None else a.get("balanceEur")))
         txs = [{"external_id": t["externalId"], "booked_on": t["date"], "amount": str(t["amount"]),
-                "label": " ".join((t.get("label") or "").split()) or None}
+                "label": " ".join((t.get("label") or t.get("description") or "").split()) or None}
                for t in a.get("transactions") or [] if (t.get("currency") or "EUR") == "EUR"]
         out.append({"external_id": f"{SOURCE}:{bank}:{a['externalId']}", "kind": kind, "type": type_,
                     "savings_kind": savings, "name": (a.get("name") or "").strip() or kind.replace("_", " ").title(),

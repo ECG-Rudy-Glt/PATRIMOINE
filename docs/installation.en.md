@@ -70,6 +70,10 @@ Then **Banques → Livrets, PEA et assurance-vie**: the screen only lists banks 
 
 For a PEA or securities account only the **balance** is read (not the individual holdings): enter or import positions in Placements. Passwords and codes only pass through; only the website session is kept, encrypted with `BANK_WEB_KEY`. A manually entered account is linked if it is the only one of its kind at the institution. These connectors are maintained by the Picsou project; some were only partly validated by their author (see their README): please report any discrepancy in an issue.
 
+## Automatic sync
+
+`BANK_SYNC_HOURS=12` in `.env` refreshes connected banks every 12 hours (6 at least) while the app is running. Leave it empty if `cron` or a timer already runs `scripts/sync.sh`.
+
 ## Authentication: put it in front
 
 Patrimoine has no built-in login. Ports are bound to `127.0.0.1`, so the app is only reachable from the host. To use it from another device or from the Internet, put a **reverse proxy that authenticates** in front of port 8080 (Caddy, Traefik or nginx with basic auth, or an SSO such as Authentik). Never expose the ports as they are: the app holds your financial data. Also encrypt the machine's disk.

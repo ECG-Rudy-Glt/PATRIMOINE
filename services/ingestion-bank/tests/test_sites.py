@@ -82,6 +82,14 @@ class NouvellesBanquesTest(unittest.TestCase):
                           ("cto", None, Decimal("900")), ("livret", "pel", Decimal("15000"))])
         self.assertEqual(ignored, 0)
 
+    def test_bourso_libelles_et_comptes_non_lus(self):
+        out, ignored = wb.to_imports("boursobank", {"accounts": [
+            {"externalId": "b6", "name": "Livret A", "type": "LIVRET_A", "balanceEur": "100",
+             "transactions": [{"externalId": "t1", "date": "2026-11-05", "amount": "25", "description": "VIR  EPARGNE"}]}],
+            "skipped": [{"kind": "THIRD_PARTY", "reason": "OTHER_BANK"}, {"kind": "PER_UNREADABLE", "reason": "FORMAT"}]})
+        self.assertEqual(out[0]["transactions"][0]["label"], "VIR EPARGNE")
+        self.assertEqual(ignored, 1)                                  # le PER illisible, pas le compte d'une autre banque
+
     def test_banque_postale_csl_et_lep(self):
         out, _ = wb.to_imports("la_banque_postale", LBP)
         self.assertEqual([(i["savings_kind"], i["balance"]) for i in out], [("autre", Decimal("300")), ("lep", Decimal("7000"))])

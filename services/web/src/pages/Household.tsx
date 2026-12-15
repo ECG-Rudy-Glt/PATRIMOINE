@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, Account, Person } from "../api";
 import { useFetch } from "../useFetch";
-import { ACCOUNT_TYPES, money, pretty } from "../format";
+import { ACCOUNT_TYPES, accountKind, cardsUnderAccounts, money, pretty } from "../format";
 import { ErrorState, LoadingState } from "../components/ui";
 
 // Un toucher sur un type ouvre la saisie dans la carte de la personne : il ne reste que le solde.
@@ -56,7 +56,7 @@ export default function Household() {
       {!!orphans.length && (
         <div className="card mb-16">
           <h2>Sans titulaire <span className="sub">{orphans.length} compte(s)</span></h2>
-          {orphans.map((a) => <AccountRow key={a.id} account={a} run={run} persons={persons.data!} />)}
+          {orphans.map((a) => <AccountRow key={a.id} account={a} all={accounts.data!} run={run} persons={persons.data!} />)}
         </div>
       )}
       <AddPerson first={!persons.data.length} run={run} />
@@ -85,7 +85,7 @@ function AddPerson({ first, run }: { first: boolean; run: Run }) {
 function PersonCard({ person, persons, accounts, run }: { person: Person; persons: Person[]; accounts: Account[]; run: Run }) {
   const [preset, setPreset] = useState<(typeof PRESETS)[number] | null>(null);
   const mine = accounts.filter((a) => holderIds(a).includes(person.id));
-  const others = accounts.filter((a) => !holderIds(a).includes(person.id));
+  const others = accounts.filter((a) => !a.card_of && !holderIds(a).includes(person.id));
   const remove = () => {
     const note = mine.length ? ` Ses ${mine.length} compte(s) sont conservés.` : "";
     if (window.confirm(`Supprimer ${person.name} ?${note}`)) run(() => api.deletePerson(person.id));
@@ -101,7 +101,7 @@ function PersonCard({ person, persons, accounts, run }: { person: Person; person
         <button className="ghost" onClick={remove}>Supprimer la personne</button>
       </div>
 
-      {mine.map((a) => <AccountRow key={a.id} account={a} person={person} persons={persons} run={run} />)}
+      {cardsUnderAccounts(mine).map((a) => <AccountRow key={a.id} account={a} all={accounts} person={person} persons={persons} run={run} />)}
 
       <div className="acct-meta mt-12 mb-6">Ajouter un compte à {person.name}</div>
       <div className="chips">
@@ -168,7 +168,7 @@ function NewAccount({ preset, person, persons, run, close }: {
 }
 
 /** Une ligne de compte, dans la carte d'une personne (`person`) ou dans « Sans titulaire ». */
-function AccountRow({ account: a, person, persons, run }: { account: Account; person?: Person; persons: Person[]; run: Run }) {
+function AccountRow({ account: a, all, person, persons, run }: { account: Account; all: Account[]; person?: Person; persons: Person[]; run: Run }) {
   const [editing, setEditing] = useState(false);
   const manual = a.source === "manuel";
   const co = a.holders.filter((h) => h.person_id !== person?.id).map((h) => h.name);
@@ -178,7 +178,7 @@ function AccountRow({ account: a, person, persons, run }: { account: Account; pe
         <div>
           <b className="fs-15">{pretty(a.name)}</b>
           <div className="acct-meta mt-2">
-            {ACCOUNT_TYPES[a.type] ?? a.type}{a.institution ? ` · ${a.institution}` : ""}{person && co.length ? ` · commun avec ${co.join(", ")}` : ""} · {manual ? "saisi à la main" : "synchronisé avec la banque"}
+            {accountKind(a, all)}{a.institution ? ` · ${a.institution}` : ""}{person && co.length ? ` · commun avec ${co.join(", ")}` : ""} · {manual ? "saisi à la main" : "synchronisé avec la banque"}
           </div>
         </div>
         <b>{money(a.balance)}</b>
@@ -186,7 +186,7 @@ function AccountRow({ account: a, person, persons, run }: { account: Account; pe
       {editing ? <EditAccount account={a} run={run} close={() => setEditing(false)} /> : (
         <div className="line gap-8 mt-6">
           <button className="ghost" onClick={() => setEditing(true)}>Modifier</button>
-          {person
+          {a.card_of ? null : person   /* une carte suit les titulaires de son compte */
             ? <button className="ghost" onClick={() => run(() => api.setHolders(a.id, holderIds(a).filter((x) => x !== person.id)))}>Détacher</button>
             : !!persons.length && (
               <select value="" aria-label={`Titulaire de ${a.name}`} onChange={(e) => run(() => api.setHolders(a.id, [Number(e.target.value)]))}>

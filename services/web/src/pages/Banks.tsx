@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { Account, api, BankSession, WebBank, WebStart } from "../api";
 import { useFetch } from "../useFetch";
 import { date, dateTime, pretty } from "../format";
@@ -129,7 +129,7 @@ export default function Banks() {
             URL de redirection autorisées de l'application, dans le portail.
           </p>
           <p className="explain">
-            Les identifiants bancaires sont saisis sur le site de la banque, jamais ici. Une notification ntfy prévient
+            Pour ces comptes, les identifiants sont saisis sur le site de la banque, jamais ici. Une notification ntfy prévient
             {` ${RENEW_DAYS}`} jours avant l'expiration ; renouveler conserve les comptes et leur historique.
           </p>
         </div>
@@ -231,13 +231,18 @@ function SiteBanks({ persons }: { persons: { id: number; name: string }[] }) {
     const t = setInterval(() => setTick((n) => n + 1), 2000);
     return () => clearInterval(t);
   }, [waiting]);
+  const target = useLocation().hash.slice(1);    // « epargne-<banque> »
+  const ready = !!banks.data;
+  useEffect(() => {                      // lien « Connecter mon épargne »
+    if (target && ready) document.getElementById(target)?.scrollIntoView({ block: "start" });
+  }, [target, ready]);
   if (banks.data?.length === 0) return null;   // aucun connecteur de site installé
   return (
     <div className="card mb-16">
       <h2>Livrets, PEA et assurance-vie <span className="sub">lus sur le site de la banque : la DSP2 ne donne que les comptes courants</span></h2>
       {banks.error ? <ErrorState error={banks.error} what="les connexions aux sites" onRetry={() => setTick((n) => n + 1)} />
         : banks.loading && !banks.data ? <LoadingState />
-        : <div className="grid two">{banks.data?.map((b) => <SiteBank key={b.bank} b={b} persons={persons} onChange={() => setTick((n) => n + 1)} />)}</div>}
+        : <div className="grid two">{banks.data?.map((b) => <SiteBank key={b.bank} b={b} startOpen={target === `epargne-${b.bank}` && !b.connected} persons={persons} onChange={() => setTick((n) => n + 1)} />)}</div>}
       <p className="explain">
         Le mot de passe et les chiffres du clavier ne font que transiter vers le connecteur : ils ne sont ni gardés ni
         journalisés. Seule la session du site est conservée, chiffrée ; la banque la ferme d'elle-même au bout d'un
@@ -249,8 +254,8 @@ function SiteBanks({ persons }: { persons: { id: number; name: string }[] }) {
   );
 }
 
-function SiteBank({ b, persons, onChange }: { b: WebBank; persons: { id: number; name: string }[]; onChange: () => void }) {
-  const [open, setOpen] = useState(false);
+function SiteBank({ b, startOpen, persons, onChange }: { b: WebBank; startOpen: boolean; persons: { id: number; name: string }[]; onChange: () => void }) {
+  const [open, setOpen] = useState(startOpen);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -283,7 +288,7 @@ function SiteBank({ b, persons, onChange }: { b: WebBank; persons: { id: number;
   const toggle = (id: number) => setHolders((h) => (h.includes(id) ? h.filter((x) => x !== id) : [...h, id]));
 
   return (
-    <section className="bank-session">
+    <section className="bank-session" id={`epargne-${b.bank}`}>
       <div className="line ai-flex-start">
         <div>
           <b className="fs-15">{b.label}</b>

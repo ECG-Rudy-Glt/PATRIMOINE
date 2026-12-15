@@ -16,6 +16,7 @@ class MarchandTest(unittest.TestCase):
     def test_libelles_carte(self):
         self.assertEqual(be.merchant_key("CB AMAZON PAYMENTS FACT 150926 874076******9"), "AMAZON PAYMENTS")
         self.assertEqual(be.merchant_key("PRLV SEPA SPOTIFY 12345678"), "SPOTIFY")
+        self.assertEqual(be.merchant_key("CARTE 04/10/26 LIDL 3645 CB*1111"), "LIDL")
 
     def test_contrepartie(self):
         self.assertEqual(be.counterpart("VIR INST MARTIN ALEX N2"), "MARTIN ALEX N2")
@@ -27,6 +28,12 @@ class AppariementTest(unittest.TestCase):
         pairs = be.pair_transfers([mv(1, 1, 1, "-100"), mv(2, 2, 2, "100")])
         self.assertEqual(len(pairs), 1)
         self.assertEqual((pairs[0]["out"]["id"], pairs[0]["in"]["id"]), (1, 2))
+
+    def test_paires_de_la_base_prioritaires(self):
+        # la base a apparié 1 et 3 ; la règle aurait choisi 2, plus proche
+        a, b, c = mv(1, 1, 1, "-100", "savings"), mv(2, 2, 1, "100"), mv(3, 3, 3, "100")
+        a["pair_id"], c["pair_id"] = 3, 1
+        self.assertEqual([(p["out"]["id"], p["in"]["id"]) for p in be.pair_transfers([a, b, c])], [(1, 3)])
 
     def test_montants_differents_ou_trop_eloignes(self):
         self.assertEqual(be.pair_transfers([mv(1, 1, 1, "-100"), mv(2, 2, 2, "99")]), [])

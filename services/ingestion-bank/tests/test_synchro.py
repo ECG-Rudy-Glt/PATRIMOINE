@@ -24,6 +24,15 @@ class TransactionsTest(unittest.TestCase):
         self.assertTrue(eb.tx_to_ledger(t)["external_id"].startswith("h:"))
 
 
+class CartesTest(unittest.TestCase):
+    def test_type_de_debit(self):
+        carte = {"cash_account_type": "CARD"}
+        self.assertEqual(store.card_mode({**carte, "details": "immediat_debit"}), "immediat")
+        self.assertEqual(store.card_mode({**carte, "details": "delayed_debit"}), "differe")
+        self.assertEqual(store.card_mode({**carte, "product": "Carte bancaire à débit différé"}), "differe")
+        self.assertIsNone(store.card_mode({"cash_account_type": "CACC", "product": "Compte à débit différé"}))
+
+
 class SoldesTest(unittest.TestCase):
     def test_solde_prefere_le_disponible_reel(self):
         bal = [{"balance_type": "OTHR", "balance_amount": {"amount": "1"}}, {"balance_type": "CLBD", "balance_amount": {"amount": "577.98"}}]

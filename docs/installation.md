@@ -70,6 +70,10 @@ Puis **Banques → Livrets, PEA et assurance-vie** : l'écran n'affiche que les 
 
 Pour un PEA ou un compte-titres, seul le **solde** est lu (pas les lignes de titres) : saisissez ou importez les positions dans Placements. Mot de passe et codes ne font que transiter ; seule la session du site est gardée, chiffrée par `BANK_WEB_KEY`. Un compte déjà saisi à la main est rattaché s'il est le seul de sa nature dans l'établissement. Ces connecteurs sont maintenus par le projet Picsou ; certains n'ont été validés que partiellement par leur auteur (voir leur README) : signalez tout écart dans une issue.
 
+## Synchronisation automatique
+
+`BANK_SYNC_HOURS=12` dans `.env` relit les banques connectées toutes les 12 heures (6 au minimum), tant que l'application tourne. Laissez vide si un `cron` ou un timer lance déjà `scripts/sync.sh`.
+
 ## Authentification : à placer devant
 
 Patrimoine n'embarque pas de système de connexion. Les ports sont liés à `127.0.0.1` : l'application n'est accessible que depuis la machine qui l'héberge. Pour l'utiliser depuis un autre appareil ou depuis Internet, placez un **reverse proxy qui authentifie** devant le port 8080 (Caddy, Traefik ou nginx avec authentification de base, ou un SSO tel qu'Authentik). Ne publiez jamais les ports tels quels : l'application contient vos données financières. Un exemple Caddy est dans [deploiement.md](deploiement.md#exposition-sur-internet). Chiffrez aussi le disque de la machine.

@@ -122,3 +122,20 @@ def apply_holders(c, account_id: int, holders: dict):
            WHERE h.key::int IN (SELECT id FROM persons)
              AND NOT EXISTS (SELECT 1 FROM account_holders WHERE account_id = %(acc)s)
            ON CONFLICT DO NOTHING""", {"acc": account_id, "h": Jsonb(holders)})
+
+
+def card_mode(details: dict) -> str | None:
+    """Type de débit d'une carte Enable Banking (None = pas une carte). `details` vaut immediat_debit ou delayed_debit ;
+    à défaut, le nom du produit (« Carte bancaire à débit différé »)."""
+    if details.get("cash_account_type") != "CARD":
+        return None
+    text = f"{details.get('details') or ''} {details.get('product') or ''}".lower()
+    return "differe" if any(k in text for k in ("delayed", "deferred", "différé", "differe")) else "immediat"
+
+
+def set_card_mode(c, account_id: int, details: dict):
+    """Marque les cartes : le ledger les rattache ensuite à leur compte (fonction SQL link_cards)."""
+    mode = card_mode(details)
+    if mode:
+        c.execute("UPDATE accounts SET card_mode = %s WHERE id = %s AND NOT card_locked AND card_mode IS DISTINCT FROM %s",
+                  (mode, account_id, mode))
