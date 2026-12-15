@@ -14,6 +14,7 @@ import { applyTheme, savedTheme, Theme } from "./theme";
 const Accounts = lazy(() => import("./pages/Accounts"));
 const Transactions = lazy(() => import("./pages/Transactions"));
 const Budget = lazy(() => import("./pages/Budget"));
+const Epargne = lazy(() => import("./pages/Epargne"));
 const Alerts = lazy(() => import("./pages/Alerts"));
 const Goals = lazy(() => import("./pages/Goals"));
 const Advice = lazy(() => import("./pages/Advice"));
@@ -24,13 +25,14 @@ const Banks = lazy(() => import("./pages/Banks"));
 const Household = lazy(() => import("./pages/Household"));
 
 // Une fois l'accueil affiché, le code des autres pages se charge en arrière-plan : changer de page ne l'attend plus
-const PAGES = [() => import("./pages/Accounts"), () => import("./pages/Transactions"), () => import("./pages/Budget"), () => import("./pages/Alerts"), () => import("./pages/Goals"), () => import("./pages/Advice"), () => import("./pages/Invest"), () => import("./pages/Export"), () => import("./pages/Fiscal"), () => import("./pages/Banks"), () => import("./pages/Household")];
+const PAGES = [() => import("./pages/Accounts"), () => import("./pages/Transactions"), () => import("./pages/Budget"), () => import("./pages/Epargne"), () => import("./pages/Alerts"), () => import("./pages/Goals"), () => import("./pages/Advice"), () => import("./pages/Invest"), () => import("./pages/Export"), () => import("./pages/Fiscal"), () => import("./pages/Banks"), () => import("./pages/Household")];
 
 const NAV: NavItem[] = [
   { to: "/", label: "Accueil", icon: "home" },
   { to: "/comptes", label: "Comptes & flux", icon: "accounts" },
   { to: "/transactions", label: "Transactions", icon: "tx" },
   { to: "/budget", label: "Budget", icon: "budget" },
+  { to: "/epargne", label: "Épargne", icon: "savings" },
   { to: "/objectifs", label: "Objectifs", icon: "goal" },
   { to: "/placements", label: "Placements", icon: "alloc" },
   { to: "/fiscalite", label: "Fiscalité", icon: "tax" },
@@ -115,6 +117,7 @@ export default function App() {
             <Route path="/comptes" element={<Accounts />} />
             <Route path="/transactions" element={<Transactions />} />
             <Route path="/budget" element={<Budget />} />
+            <Route path="/epargne" element={<Epargne />} />
             <Route path="/alertes" element={<Alerts />} />
             <Route path="/objectifs" element={<Goals />} />
             <Route path="/conseils" element={<Advice />} />

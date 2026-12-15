@@ -15,3 +15,4 @@ bd close <id>
 | Spec | Sujet | Ticket |
 |---|---|---|
 | [001](001-evolution-par-compte.md) | Évolution par compte et par type de placement | `bd list` |
+| [002](002-argent-mis-de-cote.md) | Argent mis de côté, vie de chaque compte d'épargne | à créer |

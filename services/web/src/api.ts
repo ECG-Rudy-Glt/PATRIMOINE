@@ -12,6 +12,12 @@ export type HaIntegration = { url: string | null; configured: boolean; last_push
 export type PushDevice = { id: number; device: string | null; created_at: string; last_ok_at: string | null; failures: number };
 export type Person = { id: number; name: string; email: string | null; accounts: number };
 export type DetectedSavings = { code: string; label: string; deposits: number; withdrawals: number; n: number; first: string; last: string };
+export type SavingsMonth = { cycle: string; starts: string; ends: string; complete: boolean; deposits: number; withdrawals: number; net: number; total: number; by: Record<string, number> };
+export type SavingsAccount = { id: number; name: string; institution: string | null; type: string; savings_kind: string | null; balance: number;
+  deposits: number; withdrawals: number; net: number; gain: number; gain_since: string | null; opened: boolean; opening: number; since: string; as_of: string;
+  reconstructed: boolean; inferred: boolean; curve: { day: string; value: number | null; paid: number }[];
+  events: { day: string; amount: number; interest: boolean; transfer: boolean; inferred: boolean }[] };
+export type SavingsProgress = { balance: number; net: number; since: string | null; average: number | null; complete_cycles: number; months: SavingsMonth[]; accounts: SavingsAccount[] };
 export type Holder = { person_id: number; name: string; share: number };
 export type Point = { day: string; total: number; courant: number; livret: number; placements: number; estimated: boolean; known: number };
 export type Month = { month: string; income: number; expense: number; net: number; savings?: number; transfers?: number };
@@ -249,6 +255,7 @@ export const api = {
   generateReport: () => send<{ month: string; size: number }>("POST", "/export/monthly/generate"),
   summary: (person: number | null) => get<Summary>(`/summary?${who(person)}`),
   accounts: () => get<Account[]>("/accounts"),
+  savingsProgress: (person: number | null) => get<SavingsProgress>(`/savings/progress?${who(person)}`),
   detectedSavings: (person: number | null) => get<DetectedSavings[]>(`/savings/detected?${who(person)}`),
   history: (person: number | null, days = 365) => get<Point[]>(`/networth/history?days=${days}${who(person)}`),
   cashflow: (person: number | null, months = 12) => get<Month[]>(`/budget/cashflow?months=${months}${who(person)}`),
