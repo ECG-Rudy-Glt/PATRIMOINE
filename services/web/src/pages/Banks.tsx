@@ -129,7 +129,7 @@ export default function Banks() {
             URL de redirection autorisées de l'application, dans le portail.
           </p>
           <p className="explain">
-            Les identifiants bancaires sont saisis sur le site de la banque, jamais ici. Une notification ntfy prévient
+            Pour ces comptes, les identifiants sont saisis sur le site de la banque, jamais ici. Une notification ntfy prévient
             {` ${RENEW_DAYS}`} jours avant l'expiration ; renouveler conserve les comptes et leur historique.
           </p>
         </div>

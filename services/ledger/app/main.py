@@ -725,6 +725,8 @@ def list_transactions(q: str | None = None, account_id: int | None = None, perso
         where.append("t.label ILIKE %s"); args.append(f"%{q}%")
     if account_id:
         where.append("t.account_id = %s"); args.append(account_id)
+    else:       # achats d'une carte à débit immédiat : déjà présents sur son compte
+        where.append("t.account_id NOT IN (SELECT id FROM accounts WHERE card_mode = 'immediat' AND card_of IS NOT NULL)")
     if category:
         where.append("t.category = %s"); args.append(category)
     if direction == "in":
