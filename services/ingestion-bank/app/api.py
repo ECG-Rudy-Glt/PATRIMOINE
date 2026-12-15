@@ -18,6 +18,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
 from . import enablebanking as eb
+from . import schedule
 from . import store
 from . import webbank as wb
 
@@ -36,6 +37,7 @@ def _import():
             store.import_file_sessions(c)
     except Exception as e:  # table absente (ledger pas encore migré) : réessayé à chaque synchro
         log.warning("reprise de sessions.json reportée : %s", type(e).__name__)
+    schedule.start(SYNC_LOCK)
 
 
 @app.get("/health")
