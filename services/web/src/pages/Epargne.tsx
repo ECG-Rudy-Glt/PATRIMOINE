@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Area, Bar, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, BankReading, SavingsAccount, SavingsProgress } from "../api";
 import { useFetch } from "../useFetch";
 import { usePerson } from "../person";
 import { ACCOUNT_TYPES, cycleLabel, date, exact, money, money0, PALETTE, pretty, shortDate, signed } from "../format";
 import { legendText } from "../components/legend";
+import Simulator from "../components/Simulator";
 import SavingsHint from "../components/SavingsHint";
 import { BigNumber, Card, ChartA11y, Chip, ErrorState, LoadingState, Segmented, Stat } from "../components/ui";
 
@@ -14,16 +15,29 @@ const tip = { contentStyle: { background: "var(--glass-solid)", border: "1px sol
 const VIEWS = [{ value: "mois", label: "Par mois" }, { value: "compte", label: "Par compte" }, { value: "cumul", label: "Cumulé" }] as const;
 const short = (c: string) => new Date(c).toLocaleDateString("fr-FR", { month: "short", year: "2-digit" });
 
-/** Combien on met de côté, et la vie de chaque livret, PEA, assurance-vie… */
+const TABS = [{ value: "suivi", label: "Mon épargne" }, { value: "simulateur", label: "Simulateur" }] as const;
+
 export default function Epargne() {
+  const [q, setQ] = useSearchParams();     // lien direct : /epargne?vue=simulateur
+  const tab = q.get("vue") === "simulateur" ? "simulateur" : "suivi";
+  return (
+    <>
+      <h1 className="sr">Épargne</h1>
+      <div className="mb-16"><Segmented label="Sections de l'épargne" value={tab} onChange={(v) => setQ(v === "suivi" ? {} : { vue: v }, { replace: true })} options={[...TABS]} /></div>
+      {tab === "suivi" ? <Follow /> : <Simulator />}
+    </>
+  );
+}
+
+/** Combien on met de côté, et la vie de chaque livret, PEA, assurance-vie… */
+function Follow() {
   const { person } = usePerson();
   const p = useFetch(() => api.savingsProgress(person), [person]);
   if (p.error) return <ErrorState error={p.error} what="l'épargne" onRetry={() => location.reload()} />;
   const d = p.data;
-  if (!d) return <><h1 className="sr">Épargne</h1><LoadingState /></>;
+  if (!d) return <LoadingState />;
   if (!d.accounts.length && !d.since) return (
     <>
-      <h1 className="sr">Épargne</h1>
       <div className="card state"><b>Aucune épargne dans cette vue</b>
         <span className="sub">{person === -1 ? "Le compte commun n'a pas d'épargne à lui : choisissez une personne ou « Tous »." : "Connectez un livret, un PEA ou une assurance-vie pour suivre ce que vous mettez de côté."}</span>
         <Link to="/banques" className="btn primary">Connecter mon épargne</Link></div>
@@ -34,7 +48,6 @@ export default function Epargne() {
 
   return (
     <>
-      <h1 className="sr">Épargne</h1>
       <BigNumber value={d.balance} label="Épargne totale">
         {d.since && <div><Chip tone={d.net >= 0 ? "good" : "warn"}>{signed(d.net)} {d.net >= 0 ? "mis de côté" : "repris"} depuis le {date(d.since)}</Chip></div>}
       </BigNumber>

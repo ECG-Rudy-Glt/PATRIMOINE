@@ -3,7 +3,7 @@ import unittest
 from datetime import date
 from decimal import Decimal
 
-from app.savings import account_story, attribute, bank_reading, by_cycle, detect, display_names, earnings, kind_of, past_correction
+from app.savings import account_story, attribute, bank_reading, by_cycle, detect, display_names, earnings, kind_of, past_correction, usual_deposits
 
 
 def mv(label, amount, day=5):
@@ -73,6 +73,13 @@ class ProgressTest(unittest.TestCase):
                             {"cycle": d(1, 12), "starts": d(1, 12), "ends": d(31, 12), "complete": False}], {1: "Livret A"})
         self.assertEqual([(m["deposits"], m["withdrawals"], m["net"], m["total"]) for m in out], [(100.0, 30.0, 70.0, 70.0), (0, 0, 0, 70.0)])
         self.assertEqual(out[0]["by"], {"Livret A": 70.0})
+
+    def test_versement_habituel_sans_les_virements_ponctuels(self):
+        cycles = [{"starts": d(1, m), "ends": d(28, m), "complete": m < 12} for m in (10, 11, 12)]
+        at = lambda amount, month, account=3, **k: {"account_id": account, "amount": amount, "day": d(5, month), "interest": False, "transfer": False, **k}
+        mv = [at(5000.0, 10), at(300.0, 11), at(900.0, 12), at(-50.0, 10, 1), at(80.0, 11, 1), at(40.0, 10, 2), at(40.0, 11, 2, interest=True)]
+        self.assertEqual(usual_deposits(mv, cycles), {3: 300.0, 1: 0, 2: 0})
+        self.assertEqual(usual_deposits(mv, cycles[2:]), {})
 
 
 class StoryTest(unittest.TestCase):

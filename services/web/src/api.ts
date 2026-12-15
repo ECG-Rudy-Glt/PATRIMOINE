@@ -13,6 +13,15 @@ export type PushDevice = { id: number; device: string | null; created_at: string
 export type Person = { id: number; name: string; email: string | null; accounts: number };
 export type DetectedSavings = { code: string; label: string; deposits: number; withdrawals: number; n: number; first: string; last: string };
 export type SavingsMonth = { cycle: string; starts: string; ends: string; complete: boolean; deposits: number; withdrawals: number; net: number; total: number; by: Record<string, number> };
+/** Simulateur : `usual` = versement habituel, `share` = part qui bouge avec la Bourse (%), `ceiling` = plafond de versement. */
+export type SimBase = { name: string; type: string; rate: number; rate_source: "compte" | "officiel" | "hypothese" | "a_saisir"; ceiling: number | null; share: number };
+export type SimSetup = { accounts: (SimBase & { key: string; institution: string | null; balance: number; usual: number })[]; openable: (SimBase & { kind: string })[];
+  capacity: number | null; reserve: number | null; reserve_months: number | null; usual_cycles: number };
+export type SimInput = { accounts: { key: string; type: string; balance: number; monthly: number; usual: number; rate: number; ceiling: number | null; share: number; added: boolean }[];
+  moves: { source: string; target: string; amount: number }[]; years: number; crash_pct: number; crash_year: number; target: number | null; reserve: number | null };
+export type SimResult = { start: number; paid: number; final: number; usual_final: number; usual_paid: number; growth: number; moved: number; monthly: number;
+  points: { year: number; usual: number; unplaced: number; values: Record<string, number> }[]; accounts: Record<string, { final: number; full_month: number | null }>;
+  compare: { key: string; gain: number; full: number | null }[]; extra: number; reached: number | null; usual_reached: number | null; reserve_gap: number };
 /** Relevé de placement recopié de la banque : `null` = elle ne donne pas ce chiffre. */
 export type BankLine = { label: string | null; isin: string | null; quantity: number | null; buying_price: number | null; price: number | null; value: number | null; gain: number | null };
 export type BankReading = { day: string; cash: number | null; gain: number | null; lines: BankLine[] };
@@ -234,6 +243,13 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
   return r.json();
 }
 
+/** POST qui ne fait que calculer (rien n'est écrit) : le cache d'affichage reste valable. */
+async function compute<T>(path: string, body: unknown): Promise<T> {
+  const r = await fetch(`/api${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(`${r.status} ${path}`);
+  return r.json();
+}
+
 async function get<T>(path: string): Promise<T> {
   seen?.push(path);
   const r = await fetch(`/api${path}`);
@@ -316,6 +332,8 @@ export const api = {
   runAdvisor: (person_id: number | null) => send<{ id?: number; skipped?: boolean; reason?: string; warnings?: string[] }>(
     "POST", "/advisor/run", { person_id, force: true }),
   decide: (id: number, status: string, feedback?: string) => send("PUT", `/advisor/items/${id}`, { status, feedback }),
+  simulatorSetup: (person: number | null) => get<SimSetup>(`/alloc/simulator?${who(person)}`),
+  simulateSavings: (body: SimInput) => compute<SimResult>("/alloc/simulator", body),
   holdings: (person: number | null) => get<Holdings>(`/alloc/holdings?${who(person)}`),
   portfolioHistory: (person: number | null) => get<{ day: string; value: number; invested: number }[]>(`/alloc/portfolio/history?${who(person)}`),
   allocation: (person: number | null) => get<AllocRow[]>(`/alloc/current?${who(person)}`),

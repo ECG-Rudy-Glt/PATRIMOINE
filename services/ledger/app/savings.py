@@ -203,3 +203,12 @@ def by_cycle(moves: list[dict], cycles: list[dict], names: dict[int, str]) -> li
         row["total"] = round(total, 2)
         out.append(row)
     return out
+
+
+def usual_deposits(moves: list[dict], cycles: list[dict], last: int = 3) -> dict[int, float]:
+    """Versement régulier par compte : le plus petit net des derniers cycles complets, jamais négatif. Un gros virement ponctuel
+    n'en fait donc pas une habitude."""
+    full = [c for c in cycles if c["complete"]][-last:]
+    ids = {m["account_id"] for m in moves if m["account_id"] is not None}
+    net = lambda a, c: sum(m["amount"] for m in moves if m["account_id"] == a and not m["interest"] and not m["transfer"] and c["starts"] <= m["day"] <= c["ends"])
+    return {a: round(max(0, min(net(a, c) for c in full)), 2) for a in ids} if full else {}

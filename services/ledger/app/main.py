@@ -854,9 +854,11 @@ def savings_progress(person: int | None = None):
                                    LATERAL cycle_bounds(d::date) b ORDER BY 1""", (person,)).fetchall()
     months = savings.by_cycle(moves, cycles, {a["id"]: a["name"] for a in stories})
     full = [m["net"] for m in months if m["complete"]]
+    usual = savings.usual_deposits(moves, cycles)
     return {"balance": round(sum(a["balance"] for a in stories), 2), "net": months[-1]["total"] if months else 0,
             "since": min((m["day"] for m in moves), default=None), "average": round(sum(full) / len(full), 2) if full else None,
-            "complete_cycles": len(full), "earnings": savings.earnings(stories), "months": months, "accounts": stories}
+            "complete_cycles": len(full), "earnings": savings.earnings(stories), "months": months,
+            "usual_cycles": min(len(full), 3), "accounts": [{**a, "usual": usual.get(a["id"], 0)} for a in stories]}
 
 
 @app.get("/networth/breakdown")
