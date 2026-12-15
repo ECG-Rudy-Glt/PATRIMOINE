@@ -78,7 +78,8 @@ def evaluate_alerts(c, account_id: int) -> list[dict]:
     acc = c.execute(
         """SELECT a.id, a.name, a.institution, a.type, v.balance FROM accounts a
            JOIN LATERAL (SELECT balance FROM valuations WHERE account_id = a.id AND NOT estimated
-                         ORDER BY day DESC LIMIT 1) v ON true WHERE a.id = %s""", (account_id,)).fetchone()
+                         ORDER BY day DESC LIMIT 1) v ON true
+           WHERE a.id = %s AND a.card_mode IS NULL""", (account_id,)).fetchone()
     if not acc:
         return []
     rules = c.execute(

@@ -43,12 +43,15 @@ export default function Budget() {
   return (
     <>
       <h1 className="sr">Budget</h1>
-      <BigNumber value={sum?.available} sign tone={sum?.available != null && sum.available < 0 ? "warn" : "good"} label="Reste à vivre épargnable / mois">
+      <BigNumber value={sum?.available} sign tone={sum?.available != null && sum.available < 0 ? "warn" : "good"} label="Reste après dépenses / mois">
         <div className="sub">Moyenne sur {sum?.cycles ?? "–"} cycle(s) complet(s), du {date(sum?.from_day ?? null)} au {date(sum?.to_day ?? null)}</div>
+        {!!sum?.savings && <div className="sub">{sum.savings > 0
+          ? <>dont {money0(sum.savings)} déjà placés (livrets, PEA, assurance-vie)</>
+          : <>et {money0(-sum.savings)} repris sur l'épargne</>}</div>}
       </BigNumber>
 
       <div className="grid kpis">
-        <Stat label="Revenus / mois" value={moneyParts(sum?.income).value} unit="€" hint={sum?.internal_net ? `+ ${money(sum.internal_net)} de virements entre vous` : undefined} />
+        <Stat label="Revenus / mois" value={moneyParts(sum?.income).value} unit="€" hint={sum?.internal_net ? `${signed(sum.internal_net)} de virements entre vous` : undefined} />
         <Stat label="Charges fixes / mois" value={moneyParts(sum?.fixed).value} unit="€" hint="Assurances, abonnements, compte commun…" />
         <Stat label="Dépenses variables / mois" value={moneyParts(sum?.variable).value} unit="€" />
         <Stat label="Investissable / mois" value={moneyParts(sum?.investable).value} unit="€" hint="Après reconstitution du coussin" />

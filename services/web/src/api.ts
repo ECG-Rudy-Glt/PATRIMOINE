@@ -60,7 +60,8 @@ export type Goal = {
 };
 export type GoalIn = Omit<Goal, "id" | "person" | "target" | "current" | "remaining" | "months_left" | "monthly_needed"
   | "pace_monthly" | "projected" | "progress_pct" | "feasibility" | "capacity" | "cumulative_needed">;
-export type Forecast = { account_id: number; name: string; balance: number; upcoming: number; daily_rate: number; days_left: number; projected: number; ends: string; incoming: number; joint: boolean };
+export type Forecast = { account_id: number; name: string; balance: number; upcoming: number; daily_rate: number; days_left: number; projected: number; ends: string; incoming: number; joint: boolean;
+  card_due: number | null; card_date: string | null };   // encours de carte différée, et date du relevé
 export type Household = { complete: boolean; total_contribution: number; persons: {
   person_id: number; name: string; tracked: boolean; income: number; contribution: number;
   income_share: number | null; fair_contribution: number | null; effort_pct: number | null }[] };
@@ -125,7 +126,7 @@ export type Cycle = {
 };
 export type BudgetSummary = {
   cycles: number; from_day?: string; to_day?: string;
-  income?: number; fixed?: number; variable?: number; internal_net?: number; available?: number; monthly_spend?: number;
+  income?: number; fixed?: number; variable?: number; internal_net?: number; available?: number; savings?: number; monthly_spend?: number;
   buffer?: { months: number; target: number; liquid: number; shortfall: number; refill_per_month: number; refill_months: number };
   investable?: number;
   uncategorized: { n: number; amount: number };

@@ -177,6 +177,10 @@ export default function Dashboard() {
                 <Stat key={f.account_id} label={pretty(f.name)} value={money0(f.projected)}
                   hint={f.projected < 200 ? <Status level={f.projected < 0 ? "critical" : "serious"}>Sous 200 €</Status> : `prévu au ${shortDate(f.ends)} · aujourd'hui ${money0(f.balance)}`} />
               ))}
+              {fcs.filter((f) => f.card_due).map((f) => (
+                <Stat key={`carte-${f.account_id}`} label="Carte à débit différé" value={money0(f.card_due)}
+                  hint={`${f.card_date ? `à débiter le ${shortDate(f.card_date)}` : "à débiter"} sur « ${pretty(f.name)} »`} />
+              ))}
             </div>
           )}
           <Card data-o="3" title="Objectifs" aside={<Link to="/objectifs" className="sub">Tout voir →</Link>}>

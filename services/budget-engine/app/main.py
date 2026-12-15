@@ -49,7 +49,8 @@ def summary(person: int | None = None):
                SELECT count(*) AS cycles, min(starts) AS from_day, max(ends) AS to_day,
                       round(avg(income),2) AS income, round(avg(fixed),2) AS fixed,
                       round(avg(variable),2) AS variable, round(avg(internal_net),2) AS internal_net,
-                      round(avg(available),2) AS available FROM b""",
+                      round(avg(available),2) AS available,
+                      round(avg(savings),2) AS savings FROM b""",
             (person, AVG_CYCLES),
         ).fetchone()
         liquid = c.execute(
@@ -60,8 +61,7 @@ def summary(person: int | None = None):
             (person,),
         ).fetchone()["liquid"]
         uncategorized = c.execute(
-            """SELECT count(*) AS n, COALESCE(-sum(t.amount), 0) AS amount FROM transactions t
-               JOIN account_weights(%s) w USING (account_id) WHERE t.category = 'divers'""",
+            """SELECT count(*) AS n, COALESCE(-sum(t.amount), 0) AS amount FROM budget_tx(%s) t WHERE t.category = 'divers'""",
             (person,),
         ).fetchone()
     if not avg["cycles"]:
@@ -90,12 +90,11 @@ def breakdown(person: int | None = None, cycle: date | None = None):
         if not cycles:
             return []
         return c.execute(
-            """SELECT c.code, c.label, c.kind, count(*) AS n,
-                      round(sum(t.amount * w.w) / %s, 2) AS amount
-               FROM transactions t JOIN account_weights(%s) w USING (account_id)
-               JOIN categories c ON c.code = t.category
+            """SELECT c.code, c.label, t.kind, count(*) AS n,
+                      round(sum(t.amount * t.w) / %s, 2) AS amount
+               FROM budget_tx(%s) t JOIN categories c ON c.code = t.category
                WHERE budget_cycle(t.booked_on) = ANY(%s)
-               GROUP BY c.code ORDER BY c.kind, amount""",
+               GROUP BY c.code, t.kind ORDER BY t.kind, amount""",
             (len(cycles), person, cycles),
         ).fetchall()
 
@@ -213,11 +212,14 @@ def find_cycle(graph: dict[int, list[int]]) -> list[int] | None:
 
 def pair_transfers(moves: list[dict], max_days: int = 3) -> list[dict]:
     """Apparie chaque débit (internal ou household) à un crédit internal de même montant sur un autre compte,
-    à `max_days` jours près ; chaque opération sert une seule fois. `moves` est trié par date."""
-    ins = [m for m in moves if m["amount"] > 0 and m["kind"] == "internal"]
-    used: set[int] = set()
-    out: list[dict] = []
-    for o in (m for m in moves if m["amount"] < 0):
+    à `max_days` jours près ; chaque opération sert une seule fois. `moves` est trié par date.
+    Les virements déjà appariés en base (pair_id) sont repris tels quels ; la règle ne sert qu'aux autres."""
+    by_id = {m["id"]: m for m in moves}
+    out: list[dict] = [{"out": m, "in": by_id[m["pair_id"]]} for m in moves
+                       if m["amount"] < 0 and m.get("pair_id") in by_id]
+    used: set[int] = {p[side]["id"] for p in out for side in ("out", "in")}
+    ins = [m for m in moves if m["amount"] > 0 and m["kind"] == "internal" and not m.get("pair_id")]
+    for o in (m for m in moves if m["amount"] < 0 and not m.get("pair_id")):
         best = None
         for i in ins:
             if (i["id"] in used or i["account_id"] == o["account_id"] or i["amount"] != -o["amount"]
@@ -272,7 +274,7 @@ def transfers(person: int | None = None):
         if not cycles:
             return {"cycles": 0, "months": 0, "partial": True, "nodes": [], "edges": []}
         moves = c.execute(
-            """SELECT t.id, t.account_id, t.booked_on, t.amount, t.label, w.w, c.kind
+            """SELECT t.id, t.account_id, t.booked_on, t.amount, t.label, t.pair_id, w.w, c.kind
                FROM transactions t JOIN account_weights(%s) w USING (account_id)
                JOIN categories c ON c.code = t.category
                WHERE budget_cycle(t.booked_on) = ANY(%s) AND c.kind IN ('internal', 'household', 'savings')
@@ -369,10 +371,10 @@ def flows(person: int | None = None, top: int = 5):
         # virements entre comptes suivis : un débit (internal ou household) et un crédit (internal) de même
         # montant sur deux comptes différents, à 3 jours près, forment un flux compte -> compte
         moves = c.execute(
-            """SELECT t.id, t.account_id, t.booked_on, t.amount, w.w, c.kind
+            """SELECT t.id, t.account_id, t.booked_on, t.amount, t.pair_id, w.w, c.kind
                FROM transactions t JOIN account_weights(%s) w USING (account_id)
                JOIN categories c ON c.code = t.category
-               WHERE budget_cycle(t.booked_on) = ANY(%s) AND c.kind IN ('internal', 'household')
+               WHERE budget_cycle(t.booked_on) = ANY(%s) AND (c.kind IN ('internal', 'household') OR t.pair_id IS NOT NULL)
                ORDER BY t.booked_on, t.id""", (person, cycles)).fetchall()
         pairs = pair_transfers(moves)
         paired = [i for p in pairs for i in (p["out"]["id"], p["in"]["id"])]
@@ -381,7 +383,7 @@ def flows(person: int | None = None, top: int = 5):
                       sum(t.amount * w.w) / %s AS amount
                FROM transactions t JOIN account_weights(%s) w USING (account_id)
                JOIN accounts a ON a.id = t.account_id JOIN categories c ON c.code = t.category
-               WHERE budget_cycle(t.booked_on) = ANY(%s) AND t.id <> ALL(%s)
+               WHERE budget_cycle(t.booked_on) = ANY(%s) AND t.id <> ALL(%s) AND a.type = 'courant'
                GROUP BY a.id, a.name, c.code, c.label, c.kind""",
             (n, person, cycles, paired)).fetchall()
         names = {r["id"]: r["name"] for r in c.execute("SELECT id, name FROM accounts").fetchall()}
@@ -573,7 +575,7 @@ def commun(months: int = 6):
                         (SELECT p.id FROM persons p WHERE t.label ~* ('\\m' || name_re(p.name) || '\\M') ORDER BY p.id LIMIT 1)
                       END AS who,
                       COALESCE(sum(t.amount) FILTER (WHERE t.amount > 0), 0) AS entrees,
-                      COALESCE(-sum(t.amount) FILTER (WHERE t.amount < 0 AND COALESCE(t.category, '') <> 'virement_interne'), 0) AS charges
+                      COALESCE(-sum(t.amount) FILTER (WHERE t.amount < 0 AND COALESCE(t.category, '') NOT IN ('virement_interne', 'releve_carte', 'epargne')), 0) AS charges
                FROM transactions t WHERE t.account_id = ANY(%s)
                  AND t.booked_on >= date_trunc('month', current_date) - make_interval(months => %s)
                GROUP BY 1, 2 ORDER BY 1""", (ids, months)).fetchall()
@@ -904,24 +906,15 @@ def cashflow(person: int | None = None, months: int = 12):
     des dépenses). `transfers` : solde des virements internes du périmètre, donné à part."""
     with pool.connection() as c:
         return c.execute(
-            """WITH s AS (SELECT EXISTS (SELECT 1 FROM account_holders GROUP BY account_id HAVING count(*) > 1) AS joint)
-               SELECT to_char(date_trunc('month', t.booked_on), 'YYYY-MM') AS month,
-                      COALESCE(sum(t.amount * w.w) FILTER (WHERE c.kind = 'income'
-                               OR (%(p)s = -1 AND c.kind = 'internal' AND t.amount > 0 AND t.label ~* member_re())), 0) AS income,
-                      COALESCE(-sum(t.amount * w.w) FILTER (WHERE c.kind IN ('fixed', 'variable')
-                               OR (c.kind = 'household' AND (%(p)s IS NOT NULL OR NOT s.joint))), 0) AS expense,
-                      COALESCE(-sum(t.amount * w.w) FILTER (WHERE c.kind = 'savings'), 0) AS savings,
-                      COALESCE(sum(t.amount * w.w) FILTER (WHERE c.kind IN ('internal', 'household')
-                               AND NOT (%(p)s = -1 AND t.amount > 0 AND t.label ~* member_re())), 0) AS transfers,
-                      COALESCE(sum(t.amount * w.w) FILTER (WHERE c.kind = 'income'
-                               OR (%(p)s = -1 AND c.kind = 'internal' AND t.amount > 0 AND t.label ~* member_re())), 0)
-                      - COALESCE(-sum(t.amount * w.w) FILTER (WHERE c.kind IN ('fixed', 'variable')
-                               OR (c.kind = 'household' AND (%(p)s IS NOT NULL OR NOT s.joint))), 0)
-                      - COALESCE(-sum(t.amount * w.w) FILTER (WHERE c.kind = 'savings'), 0) AS net
-               FROM transactions t JOIN account_weights(%(p)s) w USING (account_id)
-               JOIN categories c ON c.code = t.category, s
-               WHERE t.booked_on >= date_trunc('month', current_date) - make_interval(months => %(m)s - 1)
-               GROUP BY 1 ORDER BY 1""", {"p": person, "m": months}).fetchall()
+            """SELECT month, income, expense, savings, transfers, income - expense - savings AS net FROM (
+                 SELECT to_char(date_trunc('month', t.booked_on), 'YYYY-MM') AS month,
+                        COALESCE(sum(t.amount * t.w) FILTER (WHERE t.kind = 'income'), 0) AS income,
+                        COALESCE(-sum(t.amount * t.w) FILTER (WHERE t.kind IN ('fixed', 'variable', 'household')), 0) AS expense,
+                        COALESCE(-sum(t.amount * t.w) FILTER (WHERE t.kind = 'savings'), 0) AS savings,
+                        COALESCE(sum(t.amount * t.w) FILTER (WHERE t.kind = 'internal'), 0) AS transfers
+                 FROM budget_tx(%(p)s) t
+                 WHERE t.booked_on >= date_trunc('month', current_date) - make_interval(months => %(m)s - 1)
+                 GROUP BY 1) x ORDER BY month""", {"p": person, "m": months}).fetchall()
 
 
 @app.get("/budget/household")
@@ -962,11 +955,10 @@ def ha():
     dépenses = fixed + variable, épargne à part. Cas vides tolérés : 0 pour un nombre, "" pour une date."""
     with pool.connection() as c:
         m = c.execute(
-            """SELECT COALESCE(sum(t.amount) FILTER (WHERE k.kind = 'income'), 0) AS income,
-                      COALESCE(-sum(t.amount) FILTER (WHERE k.kind IN ('fixed', 'variable')), 0) AS expense,
-                      COALESCE(-sum(t.amount) FILTER (WHERE k.kind = 'savings'), 0) AS savings
-               FROM transactions t JOIN account_weights(NULL) w USING (account_id)
-               JOIN categories k ON k.code = t.category
+            """SELECT COALESCE(sum(t.amount) FILTER (WHERE t.kind = 'income'), 0) AS income,
+                      COALESCE(-sum(t.amount) FILTER (WHERE t.kind IN ('fixed', 'variable', 'household')), 0) AS expense,
+                      COALESCE(-sum(t.amount) FILTER (WHERE t.kind = 'savings'), 0) AS savings
+               FROM budget_tx(NULL) t
                WHERE t.booked_on > current_date - 30""").fetchone()
         persons = c.execute("SELECT id, name FROM persons ORDER BY id").fetchall()
         pays = {r["person_id"]: r["next_date"] for r in c.execute("SELECT person_id, next_date FROM pay_profile()").fetchall()}
