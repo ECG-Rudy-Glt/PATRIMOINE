@@ -3,7 +3,7 @@ import unittest
 from datetime import date
 from decimal import Decimal
 
-from app.savings import detect, kind_of
+from app.savings import account_story, attribute, by_cycle, detect, display_names, kind_of, past_correction
 
 
 def mv(label, amount, day=5):
@@ -29,6 +29,85 @@ class SavingsTest(unittest.TestCase):
     def test_comptes_deja_suivis_non_proposes(self):
         out = detect(MOVES, [{"type": "livret", "savings_kind": "livret_a"}, {"type": "pea", "savings_kind": None}])
         self.assertEqual([g["code"] for g in out], ["assurance_vie"])
+
+
+def d(day, month=11):
+    return date(2026, month, day)
+
+
+LIVRET = {"id": 1, "type": "livret", "savings_kind": "livret_a", "balance": 900.0}
+PEA = {"id": 2, "type": "pea", "savings_kind": None, "balance": 520.0}
+AV = {"id": 3, "type": "assurance_vie", "savings_kind": None, "balance": 1000.0}
+
+
+def own(amount, day, label="Versement", paired=True, internal=False, account_id=1):
+    return {"account_id": account_id, "booked_on": d(day), "amount": amount, "label": label, "paired": paired, "internal": internal}
+
+
+def day_mv(label, amount, day=5):
+    return {"label": label, "amount": amount, "booked_on": d(day)}
+
+
+class ProgressTest(unittest.TestCase):
+    def test_destination_par_le_libelle_puis_deduite(self):
+        mv = attribute([LIVRET, PEA, AV], [own(100.0, 5)], [day_mv("VIR ASSUREUR VIE", -300.0), day_mv("VIR DURAND ALEX", -500.0, 6)])
+        self.assertEqual([(m["account_id"], m["amount"], m["inferred"]) for m in mv], [(1, 100.0, False), (3, 300.0, False), (2, 500.0, True)])
+
+    def test_rien_de_deduit_si_ambigu_ou_incoherent(self):
+        for accounts, amount in (([PEA, AV], -500.0), ([PEA], -5000.0), ([LIVRET], -10.0)):   # deux candidats ; trop d'argent ; aucun candidat
+            ops = [own(1.0, 1)] if accounts == [LIVRET] else []
+            mv = [m for m in attribute(accounts, ops, [day_mv("VIR DURAND ALEX", amount)]) if m["code"]]
+            self.assertEqual([m["account_id"] for m in mv], [None], accounts)
+
+    def test_virement_non_apparie_pas_compte_deux_fois(self):
+        mv = attribute([LIVRET], [own(100.0, 12, paired=False)], [day_mv("VIR vers LIVRET A", -100.0, 5)])
+        self.assertEqual(len(mv), 1)
+
+    def test_deux_livrets_de_meme_nature(self):
+        mv = attribute([LIVRET], [own(50.0, 2)], [day_mv("VIR vers LIVRET A", -70.0)])    # celui d'un autre établissement, non suivi
+        self.assertEqual([(m["account_id"], m["amount"]) for m in mv], [(1, 50.0), (None, 70.0)])
+
+    def test_par_cycle_sans_interets_ni_virement_entre_livrets(self):
+        mv = attribute([LIVRET], [own(100.0, 5), own(-30.0, 8), own(12.0, 9, "INTERETS 2026", paired=False), own(40.0, 10, internal=True)], [])
+        out = by_cycle(mv, [{"cycle": d(1), "starts": d(1), "ends": d(30), "complete": True},
+                            {"cycle": d(1, 12), "starts": d(1, 12), "ends": d(31, 12), "complete": False}], {1: "Livret A"})
+        self.assertEqual([(m["deposits"], m["withdrawals"], m["net"], m["total"]) for m in out], [(100.0, 30.0, 70.0, 70.0), (0, 0, 0, 70.0)])
+        self.assertEqual(out[0]["by"], {"Livret A": 70.0})
+
+
+class StoryTest(unittest.TestCase):
+    def val(self, day, balance, estimated=False):
+        return {"day": d(day), "balance": balance, "estimated": estimated}
+
+    def test_livret_soldes_recalcules(self):
+        mv = attribute([LIVRET], [own(100.0, 5), own(5.0, 6, "INTERETS", paired=False)], [])
+        s = account_story(LIVRET, mv, [self.val(4, 795.0, True), self.val(5, 895.0, True), self.val(6, 900.0)])
+        self.assertEqual((s["net"], s["gain"], s["opened"], s["curve"][0]["paid"], s["curve"][-1]["paid"]), (100.0, 5.0, False, 795.0, 895.0))
+
+    def test_placement_ouvert_pendant_la_periode(self):      # 500 versés, vaut 520 : 20 de gain, histoire reconstituée
+        mv = attribute([PEA], [], [day_mv("VIR vers PEA", -300.0, 3), day_mv("VIR vers PEA", -200.0, 10)])
+        s = account_story(PEA, mv, [self.val(20, 520.0)])
+        self.assertEqual((s["opened"], s["gain"], s["gain_since"], s["reconstructed"]), (True, 20.0, None, True))
+        self.assertEqual([(p["paid"], p["value"]) for p in s["curve"]], [(300.0, None), (500.0, None), (500.0, 520.0)])
+
+    def test_placement_plus_ancien_gain_depuis_le_premier_solde(self):   # 100 versés avant, 50 après ; le passé reste inconnu
+        mv = attribute([AV], [], [day_mv("VIR ASSUREUR VIE", -100.0, 3), day_mv("VIR ASSUREUR VIE", -50.0, 15)])
+        s = account_story(AV, mv, [self.val(10, 900.0), self.val(20, 1000.0)])
+        self.assertEqual((s["opened"], s["opening"], s["gain"], s["gain_since"]), (False, 800.0, 50.0, d(10)))
+
+    def test_patrimoine_passe_ne_baisse_pas_quand_on_verse(self):   # avant : 0, puis 300, puis 500 versés ; premier solde 520 le 20
+        mv = attribute([PEA], [], [day_mv("VIR vers PEA", -300.0, 3), day_mv("VIR vers PEA", -200.0, 10)])
+        s = account_story(PEA, mv, [self.val(20, 520.0)])
+        self.assertEqual([520 + past_correction(s, d(x), d(20), 520.0) for x in (1, 3, 9, 10, 20, 25)], [0, 300, 300, 500, 520, 520])
+
+    def test_noms_distincts(self):
+        self.assertEqual(display_names([{"id": 1, "type": "livret", "name": "Livret A"}, {"id": 2, "type": "livret", "name": "Livret A"},
+                                        {"id": 3, "type": "assurance_vie", "name": "Contrat 1"}]),
+                         {1: "Livret A", 2: "Livret A n°2", 3: "Assurance-vie · Contrat 1"})
+
+    def test_compte_sans_aucun_mouvement(self):
+        s = account_story(AV, [], [self.val(10, 1000.0)])
+        self.assertEqual((s["net"], s["gain"], s["opened"]), (0, 0.0, False))
 
 
 if __name__ == "__main__":

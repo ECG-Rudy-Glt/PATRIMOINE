@@ -617,7 +617,7 @@ def networth_history(days: int = 365, person: int | None = None):
     comptes courants / livrets / placements (assurance-vie, PEA, PER, CTO, autre), pour des graphes lisibles."""
     w, args = weights(person)
     with pool.connection() as c:
-        return c.execute(
+        rows = c.execute(
             f"""WITH w AS ({w}),
                  days AS (SELECT d::date AS day FROM generate_series(current_date - (%s::int - 1), current_date, interval '1 day') d),
                  bal AS (
@@ -639,6 +639,14 @@ def networth_history(days: int = 365, person: int | None = None):
                FROM bal WHERE balance IS NOT NULL GROUP BY day ORDER BY day""",
             [*args, days],
         ).fetchall()
+        # placements connectés récemment : leurs versements passés sont connus, ils ne valaient pas déjà leur solde actuel
+        past = [(st, r["day"], float(r["balance"])) for st in _savings_stories(c, person)[1] if st["reconstructed"]
+                for r in [c.execute("SELECT day, balance FROM valuations WHERE account_id = %s ORDER BY day LIMIT 1", (st["id"],)).fetchone()]]
+    for row in rows:
+        fix = sum(savings.past_correction(st, row["day"], day, balance) for st, day, balance in past)
+        if fix:
+            row["total"], row["placements"] = round(float(row["total"]) + fix, 2), round(float(row["placements"]) + fix, 2)
+    return rows
 
 
 @app.get("/networth/accounts")
@@ -806,6 +814,46 @@ def savings_detected(person: int | None = None):
                              WHERE k.kind = 'savings' AND t.pair_id IS NULL AND a.type = 'courant'""", (person,)).fetchall()
         tracked = c.execute("SELECT type, savings_kind FROM accounts WHERE active AND type NOT IN ('courant', 'autre')").fetchall()
     return savings.detect(moves, tracked)
+
+
+def _savings_stories(c, person: int | None) -> tuple[list[dict], list[dict]]:
+    """Mouvements d'épargne de la vue et vie de chaque compte d'épargne (savings.account_story)."""
+    accounts = c.execute("""SELECT a.id, a.name, a.institution, a.type, a.savings_kind, w.w::float AS w,
+                                   (SELECT v.balance::float FROM valuations v WHERE v.account_id = a.id ORDER BY v.day DESC LIMIT 1) AS balance
+                            FROM account_weights(%s) w JOIN accounts a ON a.id = w.account_id
+                            WHERE a.type NOT IN ('courant', 'immobilier', 'autre') ORDER BY a.type, a.id""", (person,)).fetchall()
+    accounts = [a for a in accounts if a["balance"] is not None]
+    ids = [a["id"] for a in accounts]
+    own = c.execute("""SELECT t.account_id, t.booked_on, t.amount::float AS amount, t.label, t.pair_id IS NOT NULL AS paired,
+                              COALESCE(o.account_id = ANY(%s), false) AS internal
+                       FROM transactions t LEFT JOIN transactions o ON o.id = t.pair_id WHERE t.account_id = ANY(%s)""", (ids, ids)).fetchall()
+    # un virement apparié à un compte d'épargne suivi est déjà dans `own` ; s'il est hors de la vue choisie, il reste compté ici
+    daily = c.execute("""SELECT t.booked_on, t.amount::float AS amount, t.label FROM budget_tx(%s) t JOIN transactions x ON x.id = t.id
+                         WHERE t.kind = 'savings' AND NOT EXISTS (SELECT 1 FROM transactions o WHERE o.id = x.pair_id AND o.account_id = ANY(%s))""",
+                      (person, ids)).fetchall()
+    values = c.execute("""SELECT account_id, day, balance::float AS balance, estimated FROM valuations
+                          WHERE account_id = ANY(%s) ORDER BY day""", (ids,)).fetchall()
+    moves = savings.attribute(accounts, own, daily)
+    names = savings.display_names(accounts)
+    return moves, [{"id": a["id"], "name": names[a["id"]], "institution": a["institution"], "type": a["type"], "savings_kind": a["savings_kind"],
+                    **savings.account_story(a, moves, [v for v in values if v["account_id"] == a["id"]])} for a in accounts]
+
+
+@app.get("/savings/progress")
+def savings_progress(person: int | None = None):
+    """Argent mis de côté : net par cycle et par destination, et vie de chaque compte d'épargne (versé, gain, courbe)."""
+    with pool.connection() as c:
+        moves, stories = _savings_stories(c, person)
+        cycles = c.execute("""WITH f AS (SELECT min(t.booked_on) AS day FROM transactions t JOIN account_weights(%s) w USING (account_id)
+                                         JOIN accounts a ON a.id = t.account_id WHERE a.card_mode IS NULL)
+                              SELECT d::date AS cycle, b.starts, b.ends, b.ends < current_date AND b.starts >= f.day - 3 AS complete
+                              FROM f, generate_series(budget_cycle(f.day), budget_cycle(current_date), interval '1 month') d,
+                                   LATERAL cycle_bounds(d::date) b ORDER BY 1""", (person,)).fetchall()
+    months = savings.by_cycle(moves, cycles, {a["id"]: a["name"] for a in stories})
+    full = [m["net"] for m in months if m["complete"]]
+    return {"balance": round(sum(a["balance"] for a in stories), 2), "net": months[-1]["total"] if months else 0,
+            "since": min((m["day"] for m in moves), default=None), "average": round(sum(full) / len(full), 2) if full else None,
+            "complete_cycles": len(full), "months": months, "accounts": stories}
 
 
 @app.get("/networth/breakdown")
