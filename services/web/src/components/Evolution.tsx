@@ -65,7 +65,7 @@ export default function Evolution({ person }: { person: number | null }) {
         <div className="grid three">
           <Stat label="Solde actuel" value={money0(focus.end)} />
           <Stat label={`Écart ${days ? "sur la période" : "depuis le début"}`} value={`${signed(focus.delta)}${focus.pct != null ? ` · ${pct(focus.pct, 1)}` : ""}`} />
-          <Stat label={focus.gain != null ? "Versements · gain" : "Départ"} value={focus.gain != null ? `${signed(focus.contributions ?? 0)} · ${signed(focus.gain)}` : money0(focus.start)} />
+          <Stat label={focus.gain != null ? "Versements · hors versements" : "Départ"} value={focus.gain != null ? `${signed(focus.contributions ?? 0)} · ${signed(focus.gain)}` : money0(focus.start)} />
         </div>
       )}
 
@@ -101,7 +101,7 @@ export default function Evolution({ person }: { person: number | null }) {
                 <button key={r.account_id} className="line ghost" style={{ width: "100%", textAlign: "left" }} onClick={() => { setOnly(r.account_id); setZoom(null); window.scrollTo({ top: 0, behavior: "smooth" }); }} title="Se concentrer sur ce compte">
                   <span>{pretty(r.name)}<span className="sub"> · {r.institution ?? "établissement non précisé"}</span>
                     {r.since && <span className="sub"> · suivi depuis le {date(r.since)}</span>}
-                    {r.gain != null && <span className="sub"> · versé {signed(r.contributions ?? 0)}, gain {signed(r.gain)}</span>}
+                    {r.gain != null && <span className="sub"> · versé {signed(r.contributions ?? 0)}, le reste {signed(r.gain)}</span>}
                   </span>
                   <span className="num">{money0(r.end)} <span className="sub" style={{ color: tone(r.delta) }}>{signed(r.delta)}{r.pct != null ? ` · ${pct(r.pct, 1)}` : ""}</span></span>
                 </button>
@@ -109,7 +109,7 @@ export default function Evolution({ person }: { person: number | null }) {
             </div>
           );
         })}
-        <div className="acct-meta">Pour un PEA, un compte-titres, une assurance-vie ou un PER, le gain est l'écart moins les versements nets quand les opérations du compte sont connues ; sinon seul l'écart brut est affiché. Choisissez un compte (liste ou clic ci-dessous) pour vous concentrer dessus ; glissez les poignées sous le graphique pour zoomer.</div>
+        <div className="acct-meta">Pour un PEA, un compte-titres, une assurance-vie ou un PER, l'écart est séparé entre versements et reste quand les opérations du compte sont connues. Ce reste est un calcul : la plus-value affichée par la banque est sur la page Épargne. Choisissez un compte (liste ou clic ci-dessous) pour vous concentrer dessus ; glissez les poignées sous le graphique pour zoomer.</div>
       </Card>
     </div>
   );

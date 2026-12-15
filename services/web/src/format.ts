@@ -27,6 +27,8 @@ export const moneyTx = (n: N) => (bad(n) ? "—" : `${n < 0 ? MINUS : ""}${Math.
 /** Montant avec signe explicite (+ ou −). */
 export const signed = (n: number) => (n > 0 ? "+" : "") + money(n);
 export const signedTx = (n: number) => (n > 0 ? "+" : "") + moneyTx(n);
+/** Chiffre recopié de la banque : toujours au centime, pour être identique à celui qu'elle affiche. */
+export const exact = (n: N, sign = false) => (bad(n) ? "—" : `${n < 0 ? MINUS : sign && n > 0 ? "+" : ""}${body(n, "always")}${NBSP}€`);
 /** Pour un gros chiffre : partie numérique et unité séparées (l'unité s'affiche en gris). */
 export const moneyParts = (n: N, sign = false): { value: string; unit: string } =>
   bad(n) ? { value: "—", unit: "" } : { value: `${n < 0 ? MINUS : sign && n > 0 ? "+" : ""}${f0.format(Math.abs(n))}`, unit: "€" };

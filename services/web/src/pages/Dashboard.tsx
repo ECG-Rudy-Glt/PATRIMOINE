@@ -21,6 +21,7 @@ export default function Dashboard() {
   const cf = useFetch(() => api.cashflow(person, 12), [person]);
   const caps = useFetch(() => api.caps(person), [person]);
   const fc = useFetch(() => api.forecast(person), [person]);
+  const sp = useFetch(() => api.savingsProgress(person), [person]);
   const goals = useFetch(api.goals);
   const tx = useFetch(() => api.transactions({ limit: 6, person: person ?? undefined }), [person]);
   const pays = useFetch(api.pay);
@@ -185,6 +186,12 @@ export default function Dashboard() {
                   hint={`${f.card_date ? `à débiter le ${shortDate(f.card_date)}` : "à débiter"} sur « ${pretty(f.name)} »`} />
               ))}
             </div>
+          )}
+          {sp.data && sp.data.accounts.length > 0 && (
+            <Card data-o="3" title="Épargne" aside={<Link to="/epargne" className="sub">Voir l'évolution →</Link>}>
+              <div className="stat-value">{money0(sp.data.balance)}</div>
+              <div className="sub">{signed(sp.data.months.at(-1)?.net ?? 0)} ce mois-ci{sp.data.average != null && <> · {signed(sp.data.average)} par mois en moyenne</>}</div>
+            </Card>
           )}
           <Card data-o="3" title="Objectifs" aside={<Link to="/objectifs" className="sub">Tout voir →</Link>}>
             {activeGoals.length ? (

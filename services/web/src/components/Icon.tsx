@@ -18,6 +18,7 @@ const PATHS: Record<string, string> = {
   moon: "M16.5 11.5A6.5 6.5 0 1 1 8.5 3.5a5.2 5.2 0 0 0 8 8z",
   auto: "M10 17.5a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15zM10 2.5v15",
   arrow: "M6 14 14 6M7.5 6H14v6.5",
+  savings: "M3 15.5l4.5-5 3 3L17 6.5M12.5 6.5H17V11",
   bank: "M4 3.5h12a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM3 7.5h14M6 12h3",
 };
 export default function Icon({ name, size = 18 }: { name: keyof typeof PATHS | string; size?: number }) {

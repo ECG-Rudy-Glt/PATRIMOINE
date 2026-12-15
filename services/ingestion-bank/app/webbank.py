@@ -31,6 +31,7 @@ from . import store
 log = logging.getLogger("bank.web")
 LEDGER = os.environ.get("LEDGER_URL", "http://ledger:8000")
 KEY_HEADER = "X-Picsou-Sidecar-Key"
+INVEST_TYPES = ("pea", "cto", "assurance_vie", "per")
 SOURCE = "site"   # accounts.source des comptes lus sur le site de la banque
 
 LOGIN = {"name": "login", "label": "Identifiant", "kind": "text"}
@@ -220,6 +221,18 @@ def call(bank: str, path: str, body: dict, timeout: float = 60) -> dict | list:
 
 # ─── Correspondance avec le ledger ──────────────────────────────────────────
 
+def reading(a: dict) -> dict | None:
+    """Relevé d'un placement tel que la banque l'affiche. Aucun calcul : une valeur absente reste None.
+    None si le connecteur ne lit pas les lignes de ce compte."""
+    if a.get("positions") is None:
+        return None
+    num = lambda v: None if v is None else str(v)
+    return {"cash": num(a.get("cashBalance")), "lines": [
+        {"label": " ".join((p.get("label") or p.get("symbol") or "").split()) or None, "isin": p.get("isin") or None,
+         "quantity": num(p.get("quantity")), "buying_price": num(p.get("buyingPriceEur")), "price": num(p.get("currentPrice")),
+         "value": num(p.get("currentValueEur")), "gain": num(p.get("pnlEur"))} for p in a["positions"]]}
+
+
 def to_imports(bank: str, payload) -> tuple[list[dict], int]:
     """Réponse de /accounts (CE : {accounts, unsupported} ; CM : {accounts, categoriesRead}) -> comptes à importer.
     Renvoie (comptes, nombre de contrats ignorés)."""
@@ -245,7 +258,7 @@ def to_imports(bank: str, payload) -> tuple[list[dict], int]:
                for t in a.get("transactions") or [] if (t.get("currency") or "EUR") == "EUR"]
         out.append({"external_id": f"{SOURCE}:{bank}:{a['externalId']}", "kind": kind, "type": type_,
                     "savings_kind": savings, "name": (a.get("name") or "").strip() or kind.replace("_", " ").title(),
-                    "balance": balance, "transactions": txs})
+                    "balance": balance, "transactions": txs, "reading": reading(a) if type_ in INVEST_TYPES else None})
     return out, ignored
 
 
@@ -289,6 +302,10 @@ def import_accounts(bank: str, payload, holders: dict) -> dict:
                 c.execute("UPDATE accounts SET savings_kind = COALESCE(savings_kind, %s) WHERE id = %s",
                           (i["savings_kind"], acc["id"]))
             store.apply_holders(c, acc["id"], holders)
+            if i["reading"]:
+                c.execute("""INSERT INTO bank_readings (account_id, day, cash, lines) VALUES (%s, %s, %s, %s)
+                             ON CONFLICT (account_id, day) DO UPDATE SET cash = EXCLUDED.cash, lines = EXCLUDED.lines""",
+                          (acc["id"], today, i["reading"]["cash"], Jsonb(i["reading"]["lines"])))
             if i["transactions"]:
                 lg.post(f"/accounts/{i['external_id']}/transactions", json=i["transactions"]).raise_for_status()
             seen.append({"external_id": i["external_id"], "name": i["name"], "kind": i["kind"]})

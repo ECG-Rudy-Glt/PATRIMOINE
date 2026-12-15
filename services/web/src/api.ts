@@ -12,6 +12,25 @@ export type HaIntegration = { url: string | null; configured: boolean; last_push
 export type PushDevice = { id: number; device: string | null; created_at: string; last_ok_at: string | null; failures: number };
 export type Person = { id: number; name: string; email: string | null; accounts: number };
 export type DetectedSavings = { code: string; label: string; deposits: number; withdrawals: number; n: number; first: string; last: string };
+export type SavingsMonth = { cycle: string; starts: string; ends: string; complete: boolean; deposits: number; withdrawals: number; net: number; total: number; by: Record<string, number> };
+/** Simulateur : `usual` = versement habituel, `share` = part qui bouge avec la Bourse (%), `ceiling` = plafond de versement. */
+export type SimBase = { name: string; type: string; rate: number; rate_source: "compte" | "officiel" | "hypothese" | "a_saisir"; ceiling: number | null; share: number };
+export type SimSetup = { accounts: (SimBase & { key: string; institution: string | null; balance: number; usual: number })[]; openable: (SimBase & { kind: string })[];
+  capacity: number | null; reserve: number | null; reserve_months: number | null; usual_cycles: number };
+export type SimInput = { accounts: { key: string; type: string; balance: number; monthly: number; usual: number; rate: number; ceiling: number | null; share: number; added: boolean }[];
+  moves: { source: string; target: string; amount: number }[]; years: number; crash_pct: number; crash_year: number; target: number | null; reserve: number | null };
+export type SimResult = { start: number; paid: number; final: number; usual_final: number; usual_paid: number; growth: number; moved: number; monthly: number;
+  points: { year: number; usual: number; unplaced: number; values: Record<string, number> }[]; accounts: Record<string, { final: number; full_month: number | null }>;
+  compare: { key: string; gain: number; full: number | null }[]; extra: number; reached: number | null; usual_reached: number | null; reserve_gap: number };
+/** Relevé de placement recopié de la banque : `null` = elle ne donne pas ce chiffre. */
+export type BankLine = { label: string | null; isin: string | null; quantity: number | null; buying_price: number | null; price: number | null; value: number | null; gain: number | null };
+export type BankReading = { day: string; cash: number | null; gain: number | null; lines: BankLine[] };
+export type SavingsAccount = { id: number; name: string; institution: string | null; type: string; savings_kind: string | null; balance: number;
+  deposits: number; withdrawals: number; net: number; interest: number | null; bank: BankReading | null; opened: boolean; opening: number; since: string; as_of: string;
+  reconstructed: boolean; inferred: boolean; curve: { day: string; value: number | null; paid: number }[];
+  events: { day: string; amount: number; interest: boolean; transfer: boolean; inferred: boolean }[] };
+export type SavingsProgress = { balance: number; net: number; since: string | null; average: number | null; complete_cycles: number;
+  earnings: { gain: number | null; gain_accounts: number; invested_accounts: number; interest: number | null }; months: SavingsMonth[]; accounts: SavingsAccount[] };
 export type Holder = { person_id: number; name: string; share: number };
 export type Point = { day: string; total: number; courant: number; livret: number; placements: number; estimated: boolean; known: number };
 export type Month = { month: string; income: number; expense: number; net: number; savings?: number; transfers?: number };
@@ -166,7 +185,7 @@ export type FiscalLivret = { id: number; name: string; institution: string | nul
   interest_rate: number | null; opened_on: string | null; balance: number | null; day: string | null; holder_ids: number[] };
 export type LivretInterest = { account_id: number; name: string; institution: string | null; kind: string | null; label: string;
   rate: number | null; rate_source: "compte" | "réglementé" | "minimum légal" | null; taxed: boolean;
-  gross: number | null; net: number | null; earned: number | null; backfilled: boolean | null; projected: boolean | null };
+  gross: number | null; net: number | null; earned: number | null; backfilled: boolean | null; projected: boolean | null; credited: number | null };
 export type RegulatedRow = { kind: string; label: string; person_id: number; name: string; ceiling: number; held: boolean;
   accounts: number[]; balance: number | null; remaining: number | null; can_open: boolean | null };
 export type FiscalSummary = {
@@ -224,6 +243,13 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
   return r.json();
 }
 
+/** POST qui ne fait que calculer (rien n'est écrit) : le cache d'affichage reste valable. */
+async function compute<T>(path: string, body: unknown): Promise<T> {
+  const r = await fetch(`/api${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(`${r.status} ${path}`);
+  return r.json();
+}
+
 async function get<T>(path: string): Promise<T> {
   seen?.push(path);
   const r = await fetch(`/api${path}`);
@@ -249,6 +275,7 @@ export const api = {
   generateReport: () => send<{ month: string; size: number }>("POST", "/export/monthly/generate"),
   summary: (person: number | null) => get<Summary>(`/summary?${who(person)}`),
   accounts: () => get<Account[]>("/accounts"),
+  savingsProgress: (person: number | null) => get<SavingsProgress>(`/savings/progress?${who(person)}`),
   detectedSavings: (person: number | null) => get<DetectedSavings[]>(`/savings/detected?${who(person)}`),
   history: (person: number | null, days = 365) => get<Point[]>(`/networth/history?days=${days}${who(person)}`),
   cashflow: (person: number | null, months = 12) => get<Month[]>(`/budget/cashflow?months=${months}${who(person)}`),
@@ -305,6 +332,8 @@ export const api = {
   runAdvisor: (person_id: number | null) => send<{ id?: number; skipped?: boolean; reason?: string; warnings?: string[] }>(
     "POST", "/advisor/run", { person_id, force: true }),
   decide: (id: number, status: string, feedback?: string) => send("PUT", `/advisor/items/${id}`, { status, feedback }),
+  simulatorSetup: (person: number | null) => get<SimSetup>(`/alloc/simulator?${who(person)}`),
+  simulateSavings: (body: SimInput) => compute<SimResult>("/alloc/simulator", body),
   holdings: (person: number | null) => get<Holdings>(`/alloc/holdings?${who(person)}`),
   portfolioHistory: (person: number | null) => get<{ day: string; value: number; invested: number }[]>(`/alloc/portfolio/history?${who(person)}`),
   allocation: (person: number | null) => get<AllocRow[]>(`/alloc/current?${who(person)}`),

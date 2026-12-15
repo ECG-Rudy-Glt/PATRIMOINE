@@ -10,9 +10,12 @@ import httpx
 from fastapi import Body, FastAPI, HTTPException
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from . import simulator
 
 BUDGET = os.environ.get("BUDGET_URL", "http://budget-engine:8000")
+LEDGER = os.environ.get("LEDGER_URL", "http://ledger:8000")
 pool = ConnectionPool(os.environ["DATABASE_URL"], kwargs={"row_factory": dict_row}, open=False)
 app = FastAPI(title="allocation-engine")
 
@@ -483,6 +486,89 @@ def set_ter(asset_id: int, ter: Decimal | None = Body(None, embed=True)):
         if not c.execute("UPDATE assets SET ter = %s WHERE id = %s RETURNING id", (ter, asset_id)).fetchone():
             raise HTTPException(404, "support inconnu")
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ simulateur (spec 003)
+
+def _get(url: str) -> dict:
+    """Donnée d'un autre service ; vide s'il ne répond pas (le simulateur reste utilisable, réglages à la main)."""
+    try:
+        return httpx.get(url, timeout=30).raise_for_status().json()
+    except (httpx.HTTPError, ValueError):
+        return {}
+
+
+@app.get("/alloc/simulator")
+def simulator_setup(person: int | None = None):
+    """Point de départ du simulateur : comptes réels (soldes, versements habituels, taux), comptes ajoutables, budget et réserve."""
+    q = f"?person={person}" if person else ""
+    budget, progress = _get(f"{BUDGET}/budget/summary{q}"), _get(f"{LEDGER}/savings/progress{q}")
+    stories = {a["id"]: a for a in progress.get("accounts", [])}
+    with pool.connection() as c:
+        gross = float(c.execute("SELECT value FROM settings WHERE key = 'fees_gross_return_pct'").fetchone()["value"])
+        rates = {r["kind"]: float(r["rate"]) for r in c.execute("""SELECT DISTINCT ON (kind) kind, rate FROM regulated_rates
+                                                                   WHERE valid_from <= current_date ORDER BY kind, valid_from DESC""").fetchall()}
+        caps = {r["key"].split(".")[0]: float(r["value"]) for r in c.execute(
+            """SELECT key, value FROM tax_rules WHERE year = (SELECT max(year) FROM tax_rules)
+                 AND key IN ('livret_a.plafond', 'ldds.plafond', 'lep.plafond', 'livret_jeune.plafond')""").fetchall()}
+        rows = c.execute(
+            """SELECT a.id, a.name, a.institution, a.type::text AS type, a.savings_kind, a.interest_rate, (v.balance * w.w)::float AS balance,
+                      CASE WHEN r.account_id IS NULL THEN NULL ELSE jsonb_build_object('cash', r.cash, 'lines', r.lines) END AS reading
+               FROM account_weights(%s) w JOIN accounts a ON a.id = w.account_id AND a.active AND a.card_mode IS NULL
+               JOIN LATERAL (SELECT balance FROM valuations WHERE account_id = a.id ORDER BY day DESC LIMIT 1) v ON true
+               LEFT JOIN LATERAL (SELECT * FROM bank_readings WHERE account_id = a.id ORDER BY day DESC LIMIT 1) r ON true
+               ORDER BY a.type, a.id""", (person,)).fetchall()
+    accounts = []
+    for r in rows:
+        share = simulator.market_share(r["type"], r["reading"])
+        rate, source = simulator.default_rate(r["type"], r["savings_kind"], r["interest_rate"], rates, gross, share)
+        accounts.append({"key": f"a{r['id']}", "name": stories.get(r["id"], r)["name"], "institution": r["institution"], "type": r["type"],
+                         "balance": round(r["balance"], 2), "usual": stories.get(r["id"], {}).get("usual") or 0, "rate": rate, "rate_source": source,
+                         "ceiling": caps.get(r["savings_kind"]) if r["type"] == "livret" else None, "share": share})
+    openable = []
+    for kind, label, type_ in simulator.OPENABLE:
+        share = simulator.market_share(type_, None)
+        rate, source = simulator.default_rate(type_, kind, None, rates, gross, share)
+        openable.append({"kind": kind, "name": label, "type": type_, "rate": rate, "rate_source": source, "ceiling": caps.get(kind), "share": share})
+    buf = budget.get("buffer")
+    return {"accounts": accounts, "openable": openable, "capacity": budget.get("investable"), "reserve": buf and buf["target"],
+            "reserve_months": buf and buf["months"], "usual_cycles": progress.get("usual_cycles", 0)}
+
+
+class SimAccount(BaseModel):
+    key: str = Field(max_length=20)
+    type: str
+    balance: float = Field(ge=-1e9, le=1e9)
+    monthly: float = Field(ge=0, le=1e6)
+    usual: float = Field(0, ge=0, le=1e6)
+    rate: float = Field(ge=-20, le=30)
+    ceiling: float | None = None
+    share: float = Field(0, ge=0, le=100)
+    added: bool = False
+
+
+class SimMove(BaseModel):
+    source: str
+    target: str
+    amount: float = Field(ge=0, le=1e9)
+
+
+class SimIn(BaseModel):
+    accounts: list[SimAccount] = Field(max_length=100)
+    moves: list[SimMove] = Field([], max_length=20)
+    years: int = Field(ge=1, le=40)
+    crash_pct: float = Field(0, ge=0, le=90)
+    crash_year: int = Field(0, ge=0, le=40)
+    target: float | None = Field(None, gt=0, le=1e9)
+    reserve: float | None = None
+
+
+@app.post("/alloc/simulator")
+def simulator_run(s: SimIn):
+    """Projection des réglages de l'écran ; rien n'est enregistré."""
+    if len({a.key for a in s.accounts}) != len(s.accounts):
+        raise HTTPException(422, "compte en double")
+    return simulator.simulate(**s.model_dump())
 
 
 # ------------------------------------------------------------------ marchés
