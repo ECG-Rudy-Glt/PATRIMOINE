@@ -82,6 +82,16 @@ class NouvellesBanquesTest(unittest.TestCase):
                           ("cto", None, Decimal("900")), ("livret", "pel", Decimal("15000"))])
         self.assertEqual(ignored, 0)
 
+    def test_releve_recopie_sans_calcul(self):
+        pos = {"isin": "FR0000000001", "symbol": "X", "label": "Fonds  Exemple", "quantity": "2", "buyingPriceEur": "10", "currentPrice": "12",
+               "currentValueEur": "24", "pnlEur": "3.90"}
+        acc = {"externalId": "r1", "name": "PEA", "type": "PEA", "balanceEur": "30", "cashBalance": "6"}
+        out, _ = wb.to_imports("boursobank", [{**acc, "positions": [pos, {"label": "Sans gain", "currentValueEur": "0"}]}, {**acc, "type": "PEL", "positions": []}, acc])
+        r = out[0]["reading"]
+        self.assertEqual((r["cash"], r["lines"][0]["label"], r["lines"][0]["gain"]), ("6", "Fonds Exemple", "3.90"))   # 3,90 affiché, pas 2 x (12 - 10)
+        self.assertIsNone(r["lines"][1]["gain"])                       # non donné : jamais déduit
+        self.assertEqual([i["reading"] for i in out[1:]], [None, None])   # livret ; connecteur qui ne lit pas les lignes
+
     def test_bourso_libelles_et_comptes_non_lus(self):
         out, ignored = wb.to_imports("boursobank", {"accounts": [
             {"externalId": "b6", "name": "Livret A", "type": "LIVRET_A", "balanceEur": "100",
