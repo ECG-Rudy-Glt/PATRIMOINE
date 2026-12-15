@@ -236,9 +236,11 @@ pub fn run() {
         .setup(|app| {
             let change = MenuItemBuilder::with_id("change_server", "Changer de serveur… / Change server…").build(app)?;
             let reload = MenuItemBuilder::with_id("reload", "Recharger / Reload").accelerator("CmdOrCtrl+R").build(app)?;
+            let devtools = MenuItemBuilder::with_id("devtools", "Inspecteur web / Web inspector").accelerator("F12").build(app)?;
             let server_menu = SubmenuBuilder::new(app, "Serveur / Server")
                 .item(&change)
                 .item(&reload)
+                .item(&devtools)
                 .separator()
                 .quit()
                 .build()?;
@@ -252,6 +254,7 @@ pub fn run() {
                     match event.id().as_ref() {
                         "change_server" => { let _ = win.navigate(local_url()); }
                         "reload" => { let _ = win.eval("window.location.reload()"); }
+                        "devtools" => { win.open_devtools(); }
                         _ => {}
                     }
                 }
