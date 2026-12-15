@@ -17,7 +17,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
-from . import ha_push, import_tx, webpush
+from . import ha_push, import_tx, savings, webpush
 
 pool = ConnectionPool(os.environ["DATABASE_URL"], kwargs={"row_factory": dict_row}, open=False)
 app = FastAPI(title="ledger")
@@ -745,6 +745,18 @@ def list_transactions(q: str | None = None, account_id: int | None = None, perso
             [*args, min(limit, 500), offset],
         ).fetchall()
     return {"total": total, "items": rows}
+
+
+@app.get("/savings/detected")
+def savings_detected(person: int | None = None):
+    """Livrets, PEA, assurance-vie visibles dans les virements mais pas encore suivis."""
+    with pool.connection() as c:
+        moves = c.execute("""SELECT t.label, t.amount, t.booked_on FROM transactions t
+                             JOIN account_weights(%s) w USING (account_id) JOIN accounts a ON a.id = t.account_id
+                             JOIN categories k ON k.code = t.category
+                             WHERE k.kind = 'savings' AND t.pair_id IS NULL AND a.type = 'courant'""", (person,)).fetchall()
+        tracked = c.execute("SELECT type, savings_kind FROM accounts WHERE active AND type NOT IN ('courant', 'autre')").fetchall()
+    return savings.detect(moves, tracked)
 
 
 @app.get("/networth/breakdown")

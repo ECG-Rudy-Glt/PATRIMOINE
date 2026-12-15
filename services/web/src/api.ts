@@ -11,6 +11,7 @@ export type Account = {
 export type HaIntegration = { url: string | null; configured: boolean; last_push: string | null; ok: boolean };
 export type PushDevice = { id: number; device: string | null; created_at: string; last_ok_at: string | null; failures: number };
 export type Person = { id: number; name: string; email: string | null; accounts: number };
+export type DetectedSavings = { code: string; label: string; deposits: number; withdrawals: number; n: number; first: string; last: string };
 export type Holder = { person_id: number; name: string; share: number };
 export type Point = { day: string; total: number; courant: number; livret: number; placements: number; estimated: boolean; known: number };
 export type Month = { month: string; income: number; expense: number; net: number; savings?: number; transfers?: number };
@@ -245,6 +246,7 @@ export const api = {
   generateReport: () => send<{ month: string; size: number }>("POST", "/export/monthly/generate"),
   summary: (person: number | null) => get<Summary>(`/summary?${who(person)}`),
   accounts: () => get<Account[]>("/accounts"),
+  detectedSavings: (person: number | null) => get<DetectedSavings[]>(`/savings/detected?${who(person)}`),
   history: (person: number | null, days = 365) => get<Point[]>(`/networth/history?days=${days}${who(person)}`),
   cashflow: (person: number | null, months = 12) => get<Month[]>(`/budget/cashflow?months=${months}${who(person)}`),
   pay: () => get<Pay[]>("/budget/pay"),

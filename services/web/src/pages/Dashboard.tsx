@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useFetch } from "../useFetch";
 import { legendText } from "../components/legend";
 import { date, money, money0, monthLabel, pretty, shortDate, signed } from "../format";
+import SavingsHint from "../components/SavingsHint";
 import Status from "../components/Status";
 import TxTable from "../components/TxTable";
 import { ActionBar, BigNumber, Card, ChartA11y, Chip, ErrorState, LoadingState, ProgressBar, Stat } from "../components/ui";
@@ -88,6 +89,8 @@ export default function Dashboard() {
             menu={[{ to: "/objectifs", label: "Nouvel objectif", icon: "goal" }, { to: "/budget#plafonds", label: "Définir un plafond", icon: "budget" },
               { to: "/banques", label: "Ajouter une banque", icon: "bank" }, { to: "/alertes", label: "Régler une alerte", icon: "bell" }]} />
         </div>
+
+        <div className="full"><SavingsHint compact /></div>
 
         <div className="dash-col">
           <Card data-o="1" title="Cycle en cours" aside={c ? `${shortDate(c.starts)} → ${shortDate(c.ends)}${nextPay && daysToPay != null

@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useFetch } from "../useFetch";
 import { usePerson } from "../person";
 import { ACCOUNT_TYPES, accountKind, cardsUnderAccounts, dateTime, initials, money, money0, pretty } from "../format";
+import SavingsHint from "../components/SavingsHint";
 import Donut from "../components/Donut";
 import FlowMap from "../components/FlowMap";
 import TransferMap from "../components/TransferMap";
@@ -78,6 +79,7 @@ export default function Accounts() {
                 </div>
               </Card>
             ))}
+            <SavingsHint />
           </div>
           {br.data && views.length > 0 && (
             <div className={`grid ${views.length === 3 ? "three" : "two"}`}>
