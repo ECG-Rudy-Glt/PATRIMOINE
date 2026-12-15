@@ -8,3 +8,10 @@ node_modules/
 dist/
 *.tsbuildinfo
 logs/
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*
