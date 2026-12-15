@@ -1254,6 +1254,10 @@ def fiscal_summary(person: int | None = None):
                                             AND NOT w.estimated AND w.day < make_date(%s, 1, 1)), make_date(%s, 1, 1))""",
                 ([lv["id"] for lv in livrets], year, year, year)).fetchall():
             history.setdefault(r["account_id"], []).append((r["day"], r["balance"]))
+        credited = {r["account_id"]: r["paid"] for r in c.execute(   # intérêts réellement versés par la banque
+            """SELECT account_id, sum(amount) AS paid FROM transactions WHERE account_id = ANY(%s) AND amount > 0
+                 AND extract(year FROM booked_on) = %s AND is_interest(label) GROUP BY 1""",
+            ([lv["id"] for lv in livrets], year)).fetchall()}
         rate_on = rate_lookup(c.execute("SELECT kind, valid_from, rate FROM regulated_rates").fetchall())
         per_trades = {r["person_id"]: r["paid"] for r in c.execute(
             """SELECT h.person_id, round(sum((tr.quantity * COALESCE(tr.price, 0) + tr.fees) * h.share), 2) AS paid
@@ -1373,8 +1377,10 @@ def fiscal_summary(person: int | None = None):
         row = {"account_id": lv["id"], "name": lv["name"], "institution": lv["institution"], "kind": kind,
                "label": LIVRET_KINDS.get(kind or "", "À préciser"), "rate": rate_fn(today), "rate_source": rate_src,
                "taxed": kind not in TAX_FREE_KINDS, "gross": None, "net": None, "earned": None,
-               "backfilled": None, "projected": None}
-        if res and rate_src:
+               "backfilled": None, "projected": None, "credited": credited.get(lv["id"])}
+        if res and res["backfilled"]:       # solde du début d'année inconnu : un montant serait inventé
+            row["backfilled"] = True
+        elif res and rate_src:
             net = res["gross"] if row["taxed"] is False else (
                 round(res["gross"] * (1 - pfu / 100), 2) if pfu is not None else None)
             row.update(gross=res["gross"], net=net, earned=res["earned"], backfilled=res["backfilled"],

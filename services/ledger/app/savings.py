@@ -70,7 +70,7 @@ def attribute(accounts: list[dict], own: list[dict], daily: list[dict]) -> list[
     internal (vers un autre compte d'épargne)}. daily : virements d'épargne des comptes courants, sans compte suivi en face."""
     with_ops = {m["account_id"] for m in own}
     moves = [{"account_id": m["account_id"], "code": None, "label": m["label"], "day": m["booked_on"], "amount": m["amount"],
-              "interest": bool(m["amount"] > 0 and INTEREST.search(m["label"] or "")), "transfer": m["internal"], "inferred": False}
+              "interest": bool(m["amount"] > 0 and INTEREST.search(m["label"] or "")), "transfer": m["internal"], "inferred": False, "own": True}
              for m in own]
     unknown, named = [], set()
     for m in daily:
@@ -80,7 +80,7 @@ def attribute(accounts: list[dict], own: list[dict], daily: list[dict]) -> list[
         if any(o["amount"] == amount and not o["paired"] and abs((o["booked_on"] - m["booked_on"]).days) <= DUPLICATE_DAYS for o in own):
             continue
         mv = {"account_id": None, "code": code, "name": name, "label": m["label"], "day": m["booked_on"], "amount": amount,
-              "interest": False, "transfer": False, "inferred": False}
+              "interest": False, "transfer": False, "inferred": False, "own": False}
         if type_:
             cands = [a["id"] for a in accounts if _matches(a, code, type_) and a["id"] not in with_ops]
             if len(cands) == 1:
@@ -99,9 +99,32 @@ def attribute(accounts: list[dict], own: list[dict], daily: list[dict]) -> list[
     return sorted(moves, key=lambda m: m["day"])
 
 
-def account_story(account: dict, moves: list[dict], values: list[dict]) -> dict:
-    """Vie d'un compte : versé, retiré, gain, et courbe {day, value, paid}. values : soldes {day, balance, estimated} triés.
-    `paid` = solde d'ouverture + versements nets : l'écart avec `value` est ce que le compte a rapporté."""
+def bank_reading(row: dict | None) -> dict | None:
+    """Relevé {day, cash, lines} recopié de la banque. `gain` = total des plus ou moins-values qu'elle affiche, None si elle n'en
+    donne pas pour toutes les lignes : un total partiel serait faux."""
+    if not row:
+        return None
+    num = lambda v: None if v is None else float(v)
+    lines = [{"label": p.get("label"), "isin": p.get("isin"), **{k: num(p.get(k)) for k in ("quantity", "buying_price", "price", "value", "gain")}}
+             for p in row["lines"]]
+    gains = [p["gain"] for p in lines]
+    return {"day": row["day"], "cash": num(row["cash"]), "gain": round(sum(gains), 2) if gains and None not in gains else None,
+            "lines": sorted(lines, key=lambda p: -(p["value"] or 0))}
+
+
+def earnings(stories: list[dict]) -> dict:
+    """Ce que la banque annonce, sans rien estimer : plus-values affichées (et combien de placements en donnent une), intérêts versés."""
+    invested = [a for a in stories if a["type"] != "livret"]
+    gains = [a["bank"]["gain"] for a in invested if a["bank"] and a["bank"]["gain"] is not None]
+    interest = [a["interest"] for a in stories if a["interest"] is not None]
+    return {"gain": round(sum(gains), 2) if gains else None, "gain_accounts": len(gains), "invested_accounts": len(invested),
+            "interest": round(sum(interest), 2) if interest else None}
+
+
+def account_story(account: dict, moves: list[dict], values: list[dict], reading: dict | None = None) -> dict:
+    """Vie d'un compte : versé, retiré, intérêts versés, relevé de la banque, et courbe {day, value, paid}. values : soldes
+    {day, balance, estimated} triés. `paid` = solde d'ouverture + versements nets. Aucun gain n'est déduit de ces montants :
+    un versement inconnu passerait pour un gain."""
     moves = [m for m in moves if m["account_id"] == account["id"]]
     paid = [m for m in moves if not m["interest"]]
     real = [v for v in values if not v["estimated"]]
@@ -109,20 +132,15 @@ def account_story(account: dict, moves: list[dict], values: list[dict]) -> dict:
     deposits = sum(m["amount"] for m in paid if m["amount"] > 0)
     withdrawals = -sum(m["amount"] for m in paid if m["amount"] < 0)
     has_history = any(v["estimated"] for v in values)
+    has_own = any(m["own"] for m in moves)
     if has_history:                         # livret : soldes passés recalculés par les opérations
         opening, start = values[0]["balance"], values[0]["day"]
-        gain, gain_since = sum(m["amount"] for m in moves if m["interest"]), None
     else:
         before = sum(m["amount"] for m in paid if m["day"] <= first["day"])
         raw = first["balance"] - before     # ce que le compte valait avant le premier versement connu
         start = min([m["day"] for m in paid] + [first["day"]])
         small = before > 0 and raw <= max(10, 0.05 * first["balance"])
         opening = 0 if small else raw
-        if small:                           # ouvert pendant la période connue : tout l'écart est du gain (ou de la perte)
-            gain, gain_since = now["balance"] - (deposits - withdrawals), None
-        else:
-            after = sum(m["amount"] for m in paid if m["day"] > first["day"])
-            gain, gain_since = now["balance"] - first["balance"] - after, first["day"]
     days = sorted({v["day"] for v in values} | {m["day"] for m in paid} | {start})
     by_day = {v["day"]: v["balance"] for v in values}
     curve = []
@@ -133,7 +151,9 @@ def account_story(account: dict, moves: list[dict], values: list[dict]) -> dict:
         step = len(curve) // 200
         curve = [p for i, p in enumerate(curve) if (len(curve) - 1 - i) % step == 0]
     return {"balance": now["balance"], "deposits": round(deposits, 2), "withdrawals": round(withdrawals, 2),
-            "net": round(deposits - withdrawals, 2), "gain": round(gain, 2), "gain_since": gain_since,
+            "net": round(deposits - withdrawals, 2), "bank": bank_reading(reading),
+            # None : aucune opération connue, donc on ne sait pas si des intérêts ont été versés
+            "interest": round(sum(m["amount"] for m in moves if m["interest"]), 2) if has_own else None,
             "opened": not has_history and opening == 0 and bool(paid), "since": start, "as_of": now["day"],
             "opening": round(opening, 2), "reconstructed": not has_history and bool(paid) and start < first["day"],
             "inferred": any(m["inferred"] for m in moves), "curve": curve,

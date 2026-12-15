@@ -833,15 +833,18 @@ def _savings_stories(c, person: int | None) -> tuple[list[dict], list[dict]]:
                       (person, ids)).fetchall()
     values = c.execute("""SELECT account_id, day, balance::float AS balance, estimated FROM valuations
                           WHERE account_id = ANY(%s) ORDER BY day""", (ids,)).fetchall()
+    readings = {r["account_id"]: r for r in c.execute("""SELECT DISTINCT ON (account_id) * FROM bank_readings WHERE account_id = ANY(%s)
+                                                         ORDER BY account_id, day DESC""", (ids,)).fetchall()}
     moves = savings.attribute(accounts, own, daily)
     names = savings.display_names(accounts)
     return moves, [{"id": a["id"], "name": names[a["id"]], "institution": a["institution"], "type": a["type"], "savings_kind": a["savings_kind"],
-                    **savings.account_story(a, moves, [v for v in values if v["account_id"] == a["id"]])} for a in accounts]
+                    **savings.account_story(a, moves, [v for v in values if v["account_id"] == a["id"]], readings.get(a["id"]))} for a in accounts]
 
 
 @app.get("/savings/progress")
 def savings_progress(person: int | None = None):
-    """Argent mis de côté : net par cycle et par destination, et vie de chaque compte d'épargne (versé, gain, courbe)."""
+    """Argent mis de côté : net par cycle et par destination, et vie de chaque compte d'épargne (versé, plus-value
+    affichée par la banque, courbe)."""
     with pool.connection() as c:
         moves, stories = _savings_stories(c, person)
         cycles = c.execute("""WITH f AS (SELECT min(t.booked_on) AS day FROM transactions t JOIN account_weights(%s) w USING (account_id)
@@ -853,7 +856,7 @@ def savings_progress(person: int | None = None):
     full = [m["net"] for m in months if m["complete"]]
     return {"balance": round(sum(a["balance"] for a in stories), 2), "net": months[-1]["total"] if months else 0,
             "since": min((m["day"] for m in moves), default=None), "average": round(sum(full) / len(full), 2) if full else None,
-            "complete_cycles": len(full), "months": months, "accounts": stories}
+            "complete_cycles": len(full), "earnings": savings.earnings(stories), "months": months, "accounts": stories}
 
 
 @app.get("/networth/breakdown")

@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Area, Bar, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, SavingsAccount, SavingsProgress } from "../api";
+import { api, BankReading, SavingsAccount, SavingsProgress } from "../api";
 import { useFetch } from "../useFetch";
 import { usePerson } from "../person";
-import { ACCOUNT_TYPES, cycleLabel, date, money, money0, PALETTE, pretty, shortDate, signed } from "../format";
+import { ACCOUNT_TYPES, cycleLabel, date, exact, money, money0, PALETTE, pretty, shortDate, signed } from "../format";
 import { legendText } from "../components/legend";
 import SavingsHint from "../components/SavingsHint";
 import { BigNumber, Card, ChartA11y, Chip, ErrorState, LoadingState, Segmented, Stat } from "../components/ui";
@@ -30,7 +30,7 @@ export default function Epargne() {
     </>
   );
   const cur = d.months.at(-1);
-  const gains = d.accounts.reduce((t, a) => t + a.gain, 0);
+  const e = d.earnings;
 
   return (
     <>
@@ -43,7 +43,10 @@ export default function Epargne() {
         <Stat label="Ce mois-ci" value={cur ? signed(cur.net) : "—"} hint={cur ? `${money0(cur.deposits)} versés, ${money0(cur.withdrawals)} repris` : undefined} />
         <Stat label="Moyenne / mois" value={d.average != null ? signed(d.average) : "—"}
           hint={d.complete_cycles ? `sur ${d.complete_cycles} mois complet${d.complete_cycles > 1 ? "s" : ""}` : "après un premier mois complet"} />
-        <Stat label="Gains et intérêts" value={`≈ ${signed(gains)}`} hint="ce que l'épargne a rapporté ou perdu" />
+        {e.invested_accounts > 0 && <Stat label="Plus-value des placements" value={e.gain != null ? exact(e.gain, true) : "—"} tone={e.gain == null ? undefined : e.gain < 0 ? "neg" : "pos"}
+          hint={e.gain == null ? <>non communiquée : <Link to="/banques">actualiser la banque</Link></>
+            : e.gain_accounts < e.invested_accounts ? `affichée par la banque, ${e.gain_accounts} placement${e.gain_accounts > 1 ? "s" : ""} sur ${e.invested_accounts}` : "affichée par la banque"} />}
+        {e.interest != null && <Stat label="Intérêts reçus" value={exact(e.interest)} hint="versés sur les livrets, vus sur les relevés" />}
       </div>
 
       <Months d={d} />
@@ -53,7 +56,8 @@ export default function Epargne() {
       </div>
       <p className="explain">
         Un mois suit le cycle de budget (de paie à paie). « Mis de côté » compte ce qui entre dans l'épargne moins ce qui en ressort ; les
-        virements entre deux comptes d'épargne et les intérêts n'y sont pas. Les valeurs « ≈ » sont estimées à partir des virements.
+        virements entre deux comptes d'épargne et les intérêts n'y sont pas. Les versements « ≈ » sont estimés à partir des virements. Les plus-values et les intérêts sont
+        recopiés de la banque, jamais calculés : s'ils manquent, c'est qu'elle ne les a pas donnés.
       </p>
     </>
   );
@@ -101,7 +105,9 @@ function Story({ a }: { a: SavingsAccount }) {
         <div className="acct-meta ta-right">
           {a.deposits > 0 && <div>{approx}{money0(a.deposits)} versés</div>}
           {a.withdrawals > 0 && <div>{approx}{money0(a.withdrawals)} repris</div>}
-          <div>{invested ? "gain" : "intérêts"} {invested ? approx : ""}{signed(a.gain)}{a.gain_since && ` depuis le ${date(a.gain_since)}`}</div>
+          {!invested && a.interest != null && <div>{a.interest > 0 ? `${exact(a.interest)} d'intérêts reçus` : "pas encore d'intérêts versés"}</div>}
+          {invested && (a.bank?.gain != null
+            ? <div className={a.bank.gain < 0 ? "neg" : "pos"}>plus-value {exact(a.bank.gain, true)}</div> : <div>plus-value non communiquée</div>)}
         </div>
       </div>
       {a.curve.length > 1 ? (
@@ -113,7 +119,7 @@ function Story({ a }: { a: SavingsAccount }) {
               <YAxis {...axis} width={64} domain={[0, "auto"]} tickFormatter={(v) => money0(Number(v))} />
               <Tooltip {...tip} formatter={(v, n) => [money(Number(v)), String(n)]} labelFormatter={(x) => date(new Date(Number(x)).toISOString())} />
               {invested && <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} formatter={legendText} />}
-              {invested && <Area isAnimationActive={false} type="stepAfter" dataKey="paid" name="Versé" stroke="var(--series-1)" strokeDasharray="4 3" fill="var(--series-1)" fillOpacity={0.1} />}
+              {invested && <Area isAnimationActive={false} type="stepAfter" dataKey="paid" name={a.opened ? "Versé" : "Solde de départ + versements"} stroke="var(--series-1)" strokeDasharray="4 3" fill="var(--series-1)" fillOpacity={0.1} />}
               <Line isAnimationActive={false} type={invested ? "monotone" : "stepAfter"} dataKey="value" name="Solde" stroke="var(--series-3)" strokeWidth={2} dot={a.curve.filter((c) => c.value != null).length < 3} connectNulls />
             </ComposedChart>
           </ResponsiveContainer>
@@ -121,6 +127,7 @@ function Story({ a }: { a: SavingsAccount }) {
       ) : <div className="sub">Suivi depuis le {date(a.since)} : la courbe se dessinera au fil des jours.</div>}
       {a.reconstructed && <div className="acct-meta mt-8">Avant la connexion du compte, seuls les versements sont connus, pas la valeur.
         {a.inferred && " La banque ne précisait pas leur destination : elle est déduite."}</div>}
+      {a.bank && a.bank.lines.length > 0 && <Lines b={a.bank} />}
       {a.events.length > 0 && (
         <details className="mt-8">
           <summary className="acct-meta">Derniers mouvements</summary>
@@ -133,5 +140,22 @@ function Story({ a }: { a: SavingsAccount }) {
         </details>
       )}
     </Card>
+  );
+}
+
+/** Lignes du placement, telles que la banque les affiche. */
+function Lines({ b }: { b: BankReading }) {
+  return (
+    <details className="mt-8">
+      <summary className="acct-meta">Détail du placement au {date(b.day)}</summary>
+      {b.lines.map((l, i) => (
+        <div key={`${l.isin ?? l.label}-${i}`} className="line acct-meta">
+          <span>{l.label ?? l.isin ?? "Ligne sans nom"}</span>
+          <span className="ta-right">{l.value != null ? exact(l.value) : "—"}{" · "}
+            {l.gain != null ? <span className={l.gain < 0 ? "neg" : "pos"}>{exact(l.gain, true)}</span> : "plus-value non communiquée"}</span>
+        </div>
+      ))}
+      {!!b.cash && <div className="line acct-meta"><span>Espèces ou fonds en euros</span><span>{exact(b.cash)}</span></div>}
+    </details>
   );
 }

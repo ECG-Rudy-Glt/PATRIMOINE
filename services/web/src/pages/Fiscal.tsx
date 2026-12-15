@@ -156,19 +156,20 @@ const RATE_SOURCE: Record<string, string> = {
 function Interets({ s }: { s: FiscalSummary }) {
   const i = s.livrets.interest;
   if (!i.items.length) return null;
-  const estimated = i.items.some((r) => r.backfilled || r.projected);
+  const estimated = i.items.some((r) => r.gross != null), unknown = i.items.some((r) => r.backfilled);
+  const credited = i.items.reduce((t, r) => t + (r.credited ?? 0), 0);
   return (
     <div className="card mt-16">
-      <h2>Intérêts {i.year} <span className="sub">règle de la quinzaine, versés le 31 décembre</span></h2>
+      <h2>Intérêts {i.year} <span className="sub">la banque les verse une fois par an, autour du 31 décembre</span></h2>
       <div className="facts mb-14">
-        <div className="fact"><div className="kpi-label">Estimés sur l'année</div><b>{moneyTx(i.gross)}</b>
-          <div className="acct-meta">{moneyTx(i.net)} après impôt</div></div>
-        <div className="fact"><div className="kpi-label">Déjà acquis</div><b>{moneyTx(i.earned)}</b>
-          <div className="acct-meta">quinzaines terminées</div></div>
+        <div className="fact"><div className="kpi-label">Versés par la banque</div><b>{moneyTx(credited)}</b>
+          <div className="acct-meta">vus sur les relevés</div></div>
+        {estimated && <div className="fact"><div className="kpi-label">Estimés sur l'année</div><b>≈ {moneyTx(i.gross)}</b>
+          <div className="acct-meta">≈ {moneyTx(i.net)} après impôt, pas un chiffre de la banque</div></div>}
       </div>
       <div className="table-wrap"><table>
-        <thead><tr><th>Livret</th><th>Nature</th><th className="num">Taux actuel</th><th className="num">Acquis</th>
-          <th className="num">Estimé {i.year}</th><th className="num">Net</th></tr></thead>
+        <thead><tr><th>Livret</th><th>Nature</th><th className="num">Taux actuel</th><th className="num">Versés</th>
+          <th className="num">Estimé {i.year}</th><th className="num">Net estimé</th></tr></thead>
         <tbody>
           {i.items.map((r) => (
             <tr key={r.account_id}>
@@ -178,16 +179,17 @@ function Interets({ s }: { s: FiscalSummary }) {
                 {r.rate != null ? pct(r.rate, 2) : <Status level="warning">À saisir</Status>}
                 {r.rate_source === "minimum légal" && <span className="acct-meta"> min.</span>}
               </td>
-              <td className="num">{moneyTx(r.earned)}</td>
-              <td className="num"><b>{moneyTx(r.gross)}</b></td>
-              <td className="num">{r.taxed && r.net != null ? <span title={`PFU ${pct(i.pfu, 1)}`}>{moneyTx(r.net)}</span> : moneyTx(r.net)}</td>
+              <td className="num"><b>{r.credited != null ? moneyTx(r.credited) : "—"}</b></td>
+              <td className="num">{r.gross != null ? `≈ ${moneyTx(r.gross)}` : "—"}</td>
+              <td className="num">{r.taxed && r.net != null ? <span title={`PFU ${pct(i.pfu, 1)}`}>{moneyTx(r.net)}</span> : r.net != null ? moneyTx(r.net) : "—"}</td>
             </tr>
           ))}
         </tbody>
       </table></div>
+      {unknown && <div className="explain mt-10">Pas d'estimation quand le solde du début d'année n'est pas connu : le montant serait inventé.</div>}
       {estimated && (
         <div className="explain mt-10">
-          Estimation : le solde est supposé constant avant le premier relevé et jusqu'au 31 décembre. Une quinzaine rapporte sur
+          Estimation : le solde est supposé constant jusqu'au 31 décembre. Une quinzaine rapporte sur
           son plus bas solde (un versement compte à partir de la quinzaine suivante, un retrait dès le début de la sienne).
           Livret A, LDDS, LEP et Livret Jeune sont nets d'impôt ; PEL, CEL et livrets bancaires subissent le PFU.
         </div>

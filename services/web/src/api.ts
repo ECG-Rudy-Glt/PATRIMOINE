@@ -13,11 +13,15 @@ export type PushDevice = { id: number; device: string | null; created_at: string
 export type Person = { id: number; name: string; email: string | null; accounts: number };
 export type DetectedSavings = { code: string; label: string; deposits: number; withdrawals: number; n: number; first: string; last: string };
 export type SavingsMonth = { cycle: string; starts: string; ends: string; complete: boolean; deposits: number; withdrawals: number; net: number; total: number; by: Record<string, number> };
+/** Relevé de placement recopié de la banque : `null` = elle ne donne pas ce chiffre. */
+export type BankLine = { label: string | null; isin: string | null; quantity: number | null; buying_price: number | null; price: number | null; value: number | null; gain: number | null };
+export type BankReading = { day: string; cash: number | null; gain: number | null; lines: BankLine[] };
 export type SavingsAccount = { id: number; name: string; institution: string | null; type: string; savings_kind: string | null; balance: number;
-  deposits: number; withdrawals: number; net: number; gain: number; gain_since: string | null; opened: boolean; opening: number; since: string; as_of: string;
+  deposits: number; withdrawals: number; net: number; interest: number | null; bank: BankReading | null; opened: boolean; opening: number; since: string; as_of: string;
   reconstructed: boolean; inferred: boolean; curve: { day: string; value: number | null; paid: number }[];
   events: { day: string; amount: number; interest: boolean; transfer: boolean; inferred: boolean }[] };
-export type SavingsProgress = { balance: number; net: number; since: string | null; average: number | null; complete_cycles: number; months: SavingsMonth[]; accounts: SavingsAccount[] };
+export type SavingsProgress = { balance: number; net: number; since: string | null; average: number | null; complete_cycles: number;
+  earnings: { gain: number | null; gain_accounts: number; invested_accounts: number; interest: number | null }; months: SavingsMonth[]; accounts: SavingsAccount[] };
 export type Holder = { person_id: number; name: string; share: number };
 export type Point = { day: string; total: number; courant: number; livret: number; placements: number; estimated: boolean; known: number };
 export type Month = { month: string; income: number; expense: number; net: number; savings?: number; transfers?: number };
@@ -172,7 +176,7 @@ export type FiscalLivret = { id: number; name: string; institution: string | nul
   interest_rate: number | null; opened_on: string | null; balance: number | null; day: string | null; holder_ids: number[] };
 export type LivretInterest = { account_id: number; name: string; institution: string | null; kind: string | null; label: string;
   rate: number | null; rate_source: "compte" | "réglementé" | "minimum légal" | null; taxed: boolean;
-  gross: number | null; net: number | null; earned: number | null; backfilled: boolean | null; projected: boolean | null };
+  gross: number | null; net: number | null; earned: number | null; backfilled: boolean | null; projected: boolean | null; credited: number | null };
 export type RegulatedRow = { kind: string; label: string; person_id: number; name: string; ceiling: number; held: boolean;
   accounts: number[]; balance: number | null; remaining: number | null; can_open: boolean | null };
 export type FiscalSummary = {

@@ -3,7 +3,7 @@ import unittest
 from datetime import date
 from decimal import Decimal
 
-from app.savings import account_story, attribute, by_cycle, detect, display_names, kind_of, past_correction
+from app.savings import account_story, attribute, bank_reading, by_cycle, detect, display_names, earnings, kind_of, past_correction
 
 
 def mv(label, amount, day=5):
@@ -82,18 +82,18 @@ class StoryTest(unittest.TestCase):
     def test_livret_soldes_recalcules(self):
         mv = attribute([LIVRET], [own(100.0, 5), own(5.0, 6, "INTERETS", paired=False)], [])
         s = account_story(LIVRET, mv, [self.val(4, 795.0, True), self.val(5, 895.0, True), self.val(6, 900.0)])
-        self.assertEqual((s["net"], s["gain"], s["opened"], s["curve"][0]["paid"], s["curve"][-1]["paid"]), (100.0, 5.0, False, 795.0, 895.0))
+        self.assertEqual((s["net"], s["interest"], s["opened"], s["curve"][0]["paid"], s["curve"][-1]["paid"]), (100.0, 5.0, False, 795.0, 895.0))
 
-    def test_placement_ouvert_pendant_la_periode(self):      # 500 versés, vaut 520 : 20 de gain, histoire reconstituée
+    def test_placement_ouvert_pendant_la_periode(self):      # 500 versés, vaut 520 : histoire reconstituée, aucun gain déduit
         mv = attribute([PEA], [], [day_mv("VIR vers PEA", -300.0, 3), day_mv("VIR vers PEA", -200.0, 10)])
         s = account_story(PEA, mv, [self.val(20, 520.0)])
-        self.assertEqual((s["opened"], s["gain"], s["gain_since"], s["reconstructed"]), (True, 20.0, None, True))
+        self.assertEqual((s["opened"], s["bank"], s["interest"], s["reconstructed"]), (True, None, None, True))
         self.assertEqual([(p["paid"], p["value"]) for p in s["curve"]], [(300.0, None), (500.0, None), (500.0, 520.0)])
 
-    def test_placement_plus_ancien_gain_depuis_le_premier_solde(self):   # 100 versés avant, 50 après ; le passé reste inconnu
+    def test_placement_plus_ancien(self):   # 100 versés avant, 50 après ; le passé reste inconnu
         mv = attribute([AV], [], [day_mv("VIR ASSUREUR VIE", -100.0, 3), day_mv("VIR ASSUREUR VIE", -50.0, 15)])
         s = account_story(AV, mv, [self.val(10, 900.0), self.val(20, 1000.0)])
-        self.assertEqual((s["opened"], s["opening"], s["gain"], s["gain_since"]), (False, 800.0, 50.0, d(10)))
+        self.assertEqual((s["opened"], s["opening"], s["reconstructed"]), (False, 800.0, True))
 
     def test_patrimoine_passe_ne_baisse_pas_quand_on_verse(self):   # avant : 0, puis 300, puis 500 versés ; premier solde 520 le 20
         mv = attribute([PEA], [], [day_mv("VIR vers PEA", -300.0, 3), day_mv("VIR vers PEA", -200.0, 10)])
@@ -107,7 +107,22 @@ class StoryTest(unittest.TestCase):
 
     def test_compte_sans_aucun_mouvement(self):
         s = account_story(AV, [], [self.val(10, 1000.0)])
-        self.assertEqual((s["net"], s["gain"], s["opened"]), (0, 0.0, False))
+        self.assertEqual((s["net"], s["interest"], s["bank"], s["opened"]), (0, None, None, False))
+
+    def test_plus_value_de_la_banque_recopiee(self):      # la banque affiche 12,34 : c'est ce chiffre, pas 520 - 500
+        line = {"label": "Fonds A", "isin": None, "quantity": "3", "value": "515", "gain": "12.34"}
+        mv = attribute([PEA], [], [day_mv("VIR vers PEA", -500.0, 3)])
+        s = account_story(PEA, mv, [self.val(20, 520.0)], {"day": d(20), "cash": "5", "lines": [line]})
+        self.assertEqual((s["bank"]["gain"], s["bank"]["cash"], s["bank"]["lines"][0]["gain"]), (12.34, 5.0, 12.34))
+        autre = account_story(AV, [], [self.val(20, 1000.0)])
+        livret = account_story(LIVRET, attribute([LIVRET], [own(100.0, 5)], []), [self.val(6, 900.0)])
+        stories = [{**s, "type": "pea"}, {**autre, "type": "assurance_vie"}, {**livret, "type": "livret"}]
+        self.assertEqual(earnings(stories), {"gain": 12.34, "gain_accounts": 1, "invested_accounts": 2, "interest": 0})
+
+    def test_pas_de_total_si_une_ligne_est_sans_plus_value(self):
+        r = lambda *g: bank_reading({"day": d(20), "cash": None, "lines": [{"value": "1", "gain": x} for x in g]})["gain"]
+        self.assertEqual((r("5", "-7.5"), r("5", None), r()), (-2.5, None, None))
+        self.assertIsNone(bank_reading(None))
 
 
 if __name__ == "__main__":
