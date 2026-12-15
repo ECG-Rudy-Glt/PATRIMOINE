@@ -43,3 +43,8 @@ En contribuant, vous acceptez que votre contribution soit publiée sous licence 
 ## Application de bureau
 
 La coque Tauri est dans `desktop/` (voir [desktop/README.md](desktop/README.md)). Elle ne contient aucune adresse de serveur : ne codez jamais d'URL privée. Les captures du README sont faites avec des données fictives (prénoms inventés) ; gardez ce principe pour toute nouvelle image dans `docs/images/`.
+
+## Specs et tickets
+
+Les fonctionnalités à venir sont décrites dans [`specs/`](specs/) et suivies avec [beads](https://github.com/steveyegge/beads)
+(dossier `.beads/`) : `bd ready` liste les tickets prêts, `bd show <id>` donne le détail.
