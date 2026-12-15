@@ -221,10 +221,6 @@ const detail = (e: unknown) => {
   const m = String(e).match(/^Error: \d+ (.*)$/s);
   try { return m ? JSON.parse(m[1]).detail ?? m[1] : String(e); } catch { return m ? m[1] : String(e); }
 };
-const WHAT: Record<string, string> = {
-  caisse_epargne: "Livrets, PEL, LEP, PER et assurance-vie, avec les opérations des livrets.",
-  credit_mutuel: "Livrets (solde seulement).",
-};
 
 function SiteBanks({ persons }: { persons: { id: number; name: string }[] }) {
   const [tick, setTick] = useState(0);
@@ -238,7 +234,7 @@ function SiteBanks({ persons }: { persons: { id: number; name: string }[] }) {
   if (banks.data?.length === 0) return null;   // aucun connecteur de site installé
   return (
     <div className="card mb-16">
-      <h2>Livrets et épargne <span className="sub">lus sur le site de la banque : la DSP2 ne donne que les comptes courants</span></h2>
+      <h2>Livrets, PEA et assurance-vie <span className="sub">lus sur le site de la banque : la DSP2 ne donne que les comptes courants</span></h2>
       {banks.error ? <ErrorState error={banks.error} what="les connexions aux sites" onRetry={() => setTick((n) => n + 1)} />
         : banks.loading && !banks.data ? <LoadingState />
         : <div className="grid two">{banks.data?.map((b) => <SiteBank key={b.bank} b={b} persons={persons} onChange={() => setTick((n) => n + 1)} />)}</div>}
@@ -246,7 +242,8 @@ function SiteBanks({ persons }: { persons: { id: number; name: string }[] }) {
         Le mot de passe et les chiffres du clavier ne font que transiter vers le connecteur : ils ne sont ni gardés ni
         journalisés. Seule la session du site est conservée, chiffrée ; la banque la ferme d'elle-même au bout d'un
         moment, il suffit alors de se reconnecter. Les comptes déjà saisis à la main sont repris avec leur historique.
-        PEA, comptes-titres et assurances de la banque ne sont pas lus (saisie ou import CSV).
+        Pour un PEA ou un compte-titres, seul le solde est lu (pas les lignes de titres) : les positions se saisissent ou
+        s'importent en CSV dans Placements.
       </p>
     </div>
   );
@@ -256,13 +253,12 @@ function SiteBank({ b, persons, onChange }: { b: WebBank; persons: { id: number;
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [login, setLogin] = useState("");
-  const [password, setPassword] = useState("");
+  const [values, setValues] = useState<Record<string, string>>({});
   const [holders, setHolders] = useState<number[]>(() => Object.keys(b.holders).map(Number));
   const [start, setStart] = useState<WebStart | null>(null);
   const [positions, setPositions] = useState<number[]>([]);
   const [code, setCode] = useState("");
-  const ce = b.bank === "caisse_epargne";
+  const filled = b.fields.every((f) => !!(values[f.name] ?? "").trim());
   const p = b.progress;
   const working = !!p && ["validation", "synchro"].includes(p.state);
 
@@ -270,15 +266,19 @@ function SiteBank({ b, persons, onChange }: { b: WebBank; persons: { id: number;
     setBusy(true); setErr(null);
     try { await f(); } catch (e) { setErr(detail(e)); } finally { setBusy(false); }
   };
-  const reset = () => { setStart(null); setPositions([]); setCode(""); setPassword(""); setOpen(false); };
+  const reset = () => { setStart(null); setPositions([]); setCode(""); setValues({}); setOpen(false); };
   const begin = () => run(async () => {
-    const r = await api.webStart(b.bank, login.trim(), ce ? null : password, holders);
-    setPassword("");                     // jamais gardé dans la page
+    const r = await api.webStart(b.bank, values, holders);
+    setValues({});                       // identifiant et mot de passe : jamais gardés dans la page
     if (r.step === "fini") { reset(); onChange(); return; }
     setStart(r);
     if (r.step === "appli") { await api.webComplete(b.bank, r.process_id!, null); reset(); onChange(); }
   });
-  const sendKeypad = () => run(async () => { await api.webKeypad(start!.process_id!, positions); reset(); onChange(); });
+  const sendKeypad = () => run(async () => {
+    const r = await api.webKeypad(b.bank, start!.process_id!, positions);
+    if (r.step === "sms") { setStart({ ...start!, step: "sms", keypad: undefined }); setPositions([]); return; }   // BNP : code SMS après le clavier
+    reset(); onChange();
+  });
   const sendSms = () => run(async () => { await api.webComplete(b.bank, start!.process_id!, code); reset(); onChange(); });
   const toggle = (id: number) => setHolders((h) => (h.includes(id) ? h.filter((x) => x !== id) : [...h, id]));
 
@@ -287,7 +287,7 @@ function SiteBank({ b, persons, onChange }: { b: WebBank; persons: { id: number;
       <div className="line ai-flex-start">
         <div>
           <b className="fs-15">{b.label}</b>
-          <div className="acct-meta mt-2">{WHAT[b.bank]}</div>
+          <div className="acct-meta mt-2">{b.what}</div>
         </div>
         {b.connected
           ? <button disabled={busy || working} onClick={() => run(async () => { await api.webSync(b.bank); onChange(); })}>
@@ -301,7 +301,7 @@ function SiteBank({ b, persons, onChange }: { b: WebBank; persons: { id: number;
       </div>
       {!!b.accounts.length && (
         <div className="acct-meta">{b.accounts.map((a) => <span key={a.external_id} className="d-block">{pretty(a.name)}</span>)}
-          {b.unsupported > 0 && <span className="d-block">{b.unsupported} contrat(s) non lu(s) : PEA, assurances…</span>}</div>
+          {b.unsupported > 0 && <span className="d-block">{b.unsupported} contrat(s) non lu(s) (assurances, prêts…)</span>}</div>
       )}
       {p && <div className={`acct-meta ${p.state === "erreur" ? "neg" : ""}`} role="status">{p.message}</div>}
       {b.last_error && !p && <div className="acct-meta neg">{b.last_error}</div>}
@@ -309,17 +309,24 @@ function SiteBank({ b, persons, onChange }: { b: WebBank; persons: { id: number;
 
       {open && !start && (
         <div className="stack mt-10">
-          <input autoComplete="username" inputMode={ce ? "numeric" : undefined} placeholder={ce ? "Identifiant client (chiffres)" : "Identifiant"}
-                 value={login} onChange={(e) => setLogin(e.target.value)} aria-label={`Identifiant ${b.label}`} />
-          {!ce && <input type="password" autoComplete="current-password" placeholder="Mot de passe" value={password}
-                         onChange={(e) => setPassword(e.target.value)} aria-label={`Mot de passe ${b.label}`} />}
+          {b.fields.map((f) => f.kind === "select" ? (
+            <select key={f.name} value={values[f.name] ?? ""} aria-label={f.label} onChange={(e) => setValues({ ...values, [f.name]: e.target.value })}>
+              <option value="">{f.label}…</option>
+              {f.options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          ) : (
+            <input key={f.name} type={f.kind === "password" ? "password" : "text"} inputMode={f.kind === "digits" ? "numeric" : undefined}
+                   autoComplete={f.kind === "password" ? "current-password" : "username"} placeholder={f.label} value={values[f.name] ?? ""}
+                   onChange={(e) => setValues({ ...values, [f.name]: f.kind === "digits" ? e.target.value.replace(/\D/g, "") : e.target.value })}
+                   aria-label={`${f.label} ${b.label}`} />
+          ))}
           <div className="toolbar mb-0">
             {persons.map((x) => (
               <label key={x.id} className="inline-check"><input type="checkbox" checked={holders.includes(x.id)} onChange={() => toggle(x.id)} />{x.name}</label>
             ))}
           </div>
           <div className="line gap-6">
-            <button className="primary" disabled={busy || !login.trim() || (!ce && !password)} onClick={begin}>
+            <button className="primary" disabled={busy || !filled} onClick={begin}>
               {busy ? "Connexion…" : "Continuer"}</button>
             <button className="ghost" onClick={reset}>Annuler</button>
           </div>
@@ -329,12 +336,12 @@ function SiteBank({ b, persons, onChange }: { b: WebBank; persons: { id: number;
       {start?.step === "clavier" && start.keypad && (
         <div className="stack mt-10">
           <div className="acct-meta">Tapez votre code sur le clavier de la banque ({positions.length} chiffre{positions.length > 1 ? "s" : ""}),
-            puis validez la demande Sécur'Pass sur votre téléphone.</div>
+            puis validez la demande dans l'appli de votre banque sur votre téléphone.</div>
           <div style={{ display: "grid", gridTemplateColumns: `repeat(${start.keypad.columns}, 56px)`, gap: 6 }}>
-            {start.keypad.images.map((src, i) => (
+            {(start.keypad.images ?? start.keypad.keys ?? []).map((src, i) => (
               <button key={i} type="button" className="ghost" style={{ padding: 4, height: 56 }} disabled={busy || positions.length >= 12}
                       aria-label={`Touche ${i + 1}`} onClick={() => setPositions((x) => [...x, i])}>
-                <img src={src} alt="" style={{ maxWidth: "100%", maxHeight: "100%" }} />
+                {start.keypad!.images ? <img src={src} alt="" style={{ maxWidth: "100%", maxHeight: "100%" }} /> : <b className="fs-15">{src}</b>}
               </button>
             ))}
           </div>

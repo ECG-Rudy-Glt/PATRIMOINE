@@ -44,20 +44,31 @@ Next: [getting started](getting-started.md) (your people and accounts, AI adviso
 
 There are **no user accounts**: see "Authentication" below.
 
-## Savings accounts, PEL, LEP, PER and life insurance (optional)
+## Savings accounts, PEL, PER, life insurance, PEA and securities accounts (optional)
 
-Enable Banking (PSD2) only returns current accounts. For Caisse d'Epargne and Crédit Mutuel, two containers from the [Picsou](https://github.com/Cloeille/picsou-finance) project read the rest from the bank's website:
+Enable Banking (PSD2) only returns current accounts. For the banks below, containers from the [Picsou](https://github.com/Cloeille/picsou-finance) project (published images, unmodified, pinned version) read the rest from the bank's website:
 
 ```bash
 ./scripts/setup.sh                       # creates APP_SIDECAR_API_KEY and BANK_WEB_KEY if missing
-docker compose --profile sites up -d
+docker compose --profile sites up -d     # every connector; or just one: --profile bnp
 ```
 
-Then **Banques → Livrets et épargne**:
-- **Caisse d'Epargne**: customer ID, code on the bank's keypad, Sécur'Pass approval. Livrets, PEL, LEP (with transactions), PER and life insurance (balance).
-- **Crédit Mutuel**: ID, password, approval in the app. Livrets (balance).
+Profiles: `ce` (Caisse d'Epargne), `banque-populaire`, `bnp` (BNP Paribas and Hello bank!), `lbp` (La Banque Postale), `cm` (Crédit Mutuel and CIC), `bourso` (BoursoBank), `fortuneo`, `bourse-direct`. Several are headless browsers (about 1 GB of memory each): only start yours.
 
-PEAs are not read by these connectors. Passwords and codes only pass through; only the website session is kept, encrypted with `BANK_WEB_KEY`. A manually entered account is linked if it is the only one of its kind at institution `CE_INSTITUTION` / `CM_INSTITUTION`. New feature: please report any discrepancy in an issue.
+Then **Banques → Livrets, PEA et assurance-vie**: the screen only lists banks whose connector is running, and asks for what the bank requires (ID, password, virtual keypad, approval in the app or a code sent by SMS).
+
+| Bank | Sign-in | Read |
+|---|---|---|
+| Caisse d'Epargne | ID, keypad, Sécur'Pass | livrets, PEL, LEP (with transactions), PER, life insurance |
+| Banque Populaire | region, ID, keypad, app | livrets, PEL, PER, life insurance |
+| BNP Paribas, Hello bank! | customer number, keypad, app or SMS | livrets, PEL, PEA, securities account, life insurance |
+| La Banque Postale | ID, keypad, app | livrets, LEP, PEL |
+| Crédit Mutuel, CIC | ID, password, app or SMS | livrets (balance) |
+| BoursoBank | ID, password, app | livrets, PEL, PEA, securities account, life insurance, PER |
+| Fortuneo | ID, password, code | PEA, securities account |
+| Bourse Direct | ID, password, code | PEA, securities account |
+
+For a PEA or securities account only the **balance** is read (not the individual holdings): enter or import positions in Placements. Passwords and codes only pass through; only the website session is kept, encrypted with `BANK_WEB_KEY`. A manually entered account is linked if it is the only one of its kind at the institution. These connectors are maintained by the Picsou project; some were only partly validated by their author (see their README): please report any discrepancy in an issue.
 
 ## Authentication: put it in front
 

@@ -1,11 +1,12 @@
-"""Livrets, PEL, LEP, PER et assurance-vie lus sur le site de la banque (L11, lot 2).
+"""Livrets, PEL, LEP, PER, assurance-vie, PEA et comptes-titres lus sur le site de la banque (L11, lot 2).
 
 La DSP2 (Enable Banking) ne donne que les comptes courants. Les conteneurs de connexion de Picsou
-(images publiées, non modifiées, version épinglée dans docker-compose.yml, profil « sites ») lisent le reste sur le site :
-  - Caisse d'Epargne (`caisse-epargne-auth`) : identifiant, clavier virtuel, validation Sécur'Pass ;
-    livrets, PEL, LEP, PER et assurance-vie, avec leurs opérations pour les livrets.
-  - Crédit Mutuel (`cic-auth`, site creditmutuel.fr) : identifiant + mot de passe, validation dans l'appli ;
-    livrets (solde seulement).
+(images publiées, non modifiées, version épinglée dans docker-compose.yml, profil « sites ») lisent le reste sur le site.
+Deux familles de connexion, décrites dans BANKS (rien d'autre à coder pour ajouter une banque du même type) :
+  - « keypad » : identifiant, clavier virtuel de la banque (positions cliquées), validation dans l'appli ou code SMS
+    (Caisse d'Epargne, Banque Populaire, BNP Paribas, Hello bank!, La Banque Postale) ;
+  - « password » : identifiant + mot de passe, puis validation dans l'appli ou code reçu
+    (Crédit Mutuel, CIC, BoursoBank, Fortuneo, Bourse Direct).
 Les comptes courants restent lus par Enable Banking ; cartes et prêts sont ignorés ici.
 
 Sécurité : mot de passe, chiffres du clavier et codes ne font que transiter (jamais en base ni dans les journaux) ;
@@ -32,19 +33,81 @@ LEDGER = os.environ.get("LEDGER_URL", "http://ledger:8000")
 KEY_HEADER = "X-Picsou-Sidecar-Key"
 SOURCE = "site"   # accounts.source des comptes lus sur le site de la banque
 
-BANKS = {
-    "caisse_epargne": {"label": "Caisse d'Epargne", "institution": os.environ.get("CE_INSTITUTION", "Caisse d'Epargne"),
-                       "url": os.environ.get("CE_CONNECTEUR_URL", "http://connecteur-ce:8001"), "payload": {}},
-    "credit_mutuel": {"label": "Crédit Mutuel", "institution": os.environ.get("CM_INSTITUTION", "Crédit Mutuel"),
-                      "url": os.environ.get("CM_CONNECTEUR_URL", "http://connecteur-cm:8001"),
-                      "payload": {"bank": "CREDIT_MUTUEL"}},
-}
+LOGIN = {"name": "login", "label": "Identifiant", "kind": "text"}
+PASSWORD = {"name": "password", "label": "Mot de passe", "kind": "password"}
+REGIONS = [  # Banque Populaire : l'établissement régional (codes du connecteur)
+    ("ALSACE_LORRAINE_CHAMPAGNE", "Alsace Lorraine Champagne"), ("AQUITAINE_CENTRE_ATLANTIQUE", "Aquitaine Centre Atlantique"),
+    ("AUVERGNE_RHONE_ALPES", "Auvergne Rhône-Alpes"), ("BOURGOGNE_FRANCHE_COMTE", "Bourgogne Franche-Comté"),
+    ("BRED", "BRED"), ("GRAND_OUEST", "Grand Ouest"), ("MEDITERRANEE", "Méditerranée"), ("NORD", "Nord"),
+    ("OCCITANE", "Occitane"), ("RIVES_DE_PARIS", "Rives de Paris"), ("SUD", "Sud"), ("VAL_DE_FRANCE", "Val de France"),
+]
 
+
+def _bank(label: str, *, flow: str, what: str, fields: list, params: dict, url: str, institution: str | None = None,
+          payload: dict | None = None, extra: dict | None = None, accounts_path: str = "/accounts",
+          previous_state: bool = False) -> dict:
+    """flow : « keypad » ou « password ». params : champ de l'écran -> paramètre du connecteur à l'initiation.
+    payload : ajouté à tous les appels (le connecteur CIC/Crédit Mutuel choisit la banque par `bank`) ;
+    extra : ajouté à l'initiation seulement (BNP / Hello bank! : `brand`)."""
+    return {"label": label, "institution": institution or label, "flow": flow, "what": what, "fields": fields,
+            "params": params, "url": url, "payload": payload or {}, "extra": extra or {}, "accounts_path": accounts_path,
+            "previous_state": previous_state}
+
+
+def _url(key: str, default: str) -> str:
+    return os.environ.get(key, default)
+
+
+BANKS = {
+    "caisse_epargne": _bank(
+        "Caisse d'Epargne", flow="keypad", what="Livrets, PEL, LEP, PER et assurance-vie, avec les opérations des livrets.",
+        fields=[{"name": "login", "label": "Identifiant client (chiffres)", "kind": "digits"}], params={"login": "customerId"},
+        institution=os.environ.get("CE_INSTITUTION", "Caisse d'Epargne"), url=_url("CE_CONNECTEUR_URL", "http://connecteur-ce:8001")),
+    "banque_populaire": _bank(
+        "Banque Populaire", flow="keypad", what="Livrets, PEL, LEP, PER et assurance-vie.",
+        fields=[{"name": "region", "label": "Banque Populaire", "kind": "select",
+                 "options": [{"value": v, "label": t} for v, t in REGIONS]},
+                {"name": "login", "label": "Identifiant client", "kind": "text"}],
+        params={"login": "customerId", "region": "region"}, url=_url("BP_CONNECTEUR_URL", "http://connecteur-bp:8001")),
+    "bnp": _bank(
+        "BNP Paribas", flow="keypad", what="Livrets, PEL, PEA, compte-titres et assurance-vie.",
+        fields=[{"name": "login", "label": "Numéro client (7 à 10 chiffres)", "kind": "digits"}], params={"login": "customerId"},
+        extra={"brand": "bnp"}, url=_url("BNP_CONNECTEUR_URL", "http://connecteur-bnp:8001")),
+    "hellobank": _bank(
+        "Hello bank!", flow="keypad", what="Livrets, PEA, compte-titres et assurance-vie.",
+        fields=[{"name": "login", "label": "Numéro client (7 à 10 chiffres)", "kind": "digits"}], params={"login": "customerId"},
+        extra={"brand": "hellobank"}, institution="Hello bank!", url=_url("BNP_CONNECTEUR_URL", "http://connecteur-bnp:8001")),
+    "la_banque_postale": _bank(
+        "La Banque Postale", flow="keypad", what="Livret A, LDDS, LEP, PEL et autres livrets.",
+        fields=[{"name": "login", "label": "Identifiant", "kind": "text"}], params={"login": "customerId"},
+        url=_url("LBP_CONNECTEUR_URL", "http://connecteur-lbp:8001")),
+    "credit_mutuel": _bank(
+        "Crédit Mutuel", flow="password", what="Livrets (solde seulement).", fields=[LOGIN, PASSWORD],
+        params={"login": "login", "password": "password"}, payload={"bank": "CREDIT_MUTUEL"}, accounts_path="/accounts/listing",
+        previous_state=True, institution=os.environ.get("CM_INSTITUTION", "Crédit Mutuel"),
+        url=_url("CM_CONNECTEUR_URL", "http://connecteur-cm:8001")),
+    "cic": _bank(
+        "CIC", flow="password", what="Livrets (solde seulement).", fields=[LOGIN, PASSWORD],
+        params={"login": "login", "password": "password"}, payload={"bank": "CIC"}, accounts_path="/accounts/listing",
+        previous_state=True, url=_url("CM_CONNECTEUR_URL", "http://connecteur-cm:8001")),
+    "boursobank": _bank(
+        "BoursoBank", flow="password", what="Livrets, PEA, compte-titres, assurance-vie et PER.",
+        fields=[{"name": "login", "label": "Identifiant client", "kind": "text"}, PASSWORD],
+        params={"login": "customerId", "password": "password"}, institution="BoursoBank",
+        url=_url("BOURSO_CONNECTEUR_URL", "http://connecteur-bourso:8001")),
+    "fortuneo": _bank(
+        "Fortuneo", flow="password", what="Livrets, PEA et compte-titres.", fields=[LOGIN, PASSWORD],
+        params={"login": "login", "password": "password"}, url=_url("FORTUNEO_CONNECTEUR_URL", "http://connecteur-fortuneo:8001")),
+    "bourse_direct": _bank(
+        "Bourse Direct", flow="password", what="PEA et compte-titres.", fields=[LOGIN, PASSWORD],
+        params={"login": "login", "password": "password"}, url=_url("BOURSE_DIRECT_CONNECTEUR_URL", "http://connecteur-bourse-direct:8001")),
+}
 # Nature renvoyée par le connecteur -> (accounts.type, accounts.savings_kind) ; absent = non importé
 KINDS = {
     "LIVRET_A": ("livret", "livret_a"), "LDDS": ("livret", "ldds"), "LEP": ("livret", "lep"),
     "LIVRET_JEUNE": ("livret", "livret_jeune"), "PEL": ("livret", "pel"), "CEL": ("livret", "cel"),
-    "SAVINGS": ("livret", "autre"), "PER": ("per", None), "ASSURANCE_VIE": ("assurance_vie", None),
+    "SAVINGS": ("livret", "autre"), "CSL": ("livret", "autre"), "PER": ("per", None), "ASSURANCE_VIE": ("assurance_vie", None),
+    "PEA": ("pea", None), "COMPTE_TITRES": ("cto", None),
 }
 SKIPPED = {"CURRENT_ACCOUNT", "CHECKING", "CARD", "LOAN"}   # courants via Enable Banking ; cartes et prêts hors champ
 
@@ -96,6 +159,22 @@ def _client(bank: str, timeout: float = 60) -> httpx.Client:
     return httpx.Client(base_url=BANKS[bank]["url"], headers={KEY_HEADER: key}, timeout=timeout)
 
 
+def initiate_body(bank: str, values: dict) -> dict:
+    """Valeurs saisies à l'écran -> corps de /initiate du connecteur. Refuse un champ manquant ou mal formé."""
+    cfg = BANKS[bank]
+    body = {}
+    for f in cfg["fields"]:
+        v = str(values.get(f["name"]) or "").strip() if f["kind"] != "password" else str(values.get(f["name"]) or "")
+        if not v or len(v) > 100:
+            raise WebBankError(f"{f['label']} : champ requis.", status=422)
+        if f["kind"] == "digits" and not (v.isdigit() and len(v) <= 20):
+            raise WebBankError(f"{f['label']} : des chiffres uniquement.", status=422)
+        if f["kind"] == "select" and v not in {o["value"] for o in f["options"]}:
+            raise WebBankError(f"{f['label']} : choix inconnu.", status=422)
+        body[cfg["params"][f["name"]]] = v
+    return body | cfg["extra"]
+
+
 MESSAGES = {
     "SESSION_EXPIRED": "La banque a fermé la session : se reconnecter.",
     "INVALID_CREDENTIALS": "Identifiant ou mot de passe refusé par la banque.",
@@ -104,7 +183,16 @@ MESSAGES = {
     "UNKNOWN_PROCESS": "Délai dépassé : recommencer la connexion.",
     "MFA_TIMEOUT": "Validation non reçue à temps sur le téléphone : recommencer.",
     "MFA_REJECTED": "Validation refusée sur le téléphone.",
-    "INVALID_OTP": "Code SMS invalide.",
+    "INVALID_OTP": "Code invalide.",
+    "KEYPAD_CHANGED": "Le clavier de la banque a changé : recommencer.",
+    "AUTH_ATTEMPT_EXPIRED": "Délai dépassé : recommencer la connexion.",
+    "APP_VALIDATION_TIMEOUT": "Validation non reçue à temps sur le téléphone : recommencer.",
+    "FRAUD_ACK_REQUIRED": "La banque demande d'abord d'accepter son avis de prévention de la fraude sur son site.",
+    "UPSTREAM_FORMAT_CHANGED": "Le site de la banque a changé : le connecteur doit être mis à jour.",
+    "UPSTREAM_UNAVAILABLE": "Le site de la banque est indisponible, réessayer plus tard.",
+    "BANK_FLOW_UNVERIFIED": "Connexion à cette banque pas encore validée par le connecteur.",
+    "TOO_MANY_PENDING": "Trop de connexions en cours : patienter quelques minutes.",
+    "MFA_TYPE_UNSUPPORTED": "Ce type de validation n'est pas pris en charge.",
 }
 
 
@@ -272,7 +360,7 @@ def sync(bank: str) -> dict:
     with store.connect() as c:
         row = stored_session(c, bank)
     state = unseal(row["session_enc"])
-    path = "/accounts" if bank == "caisse_epargne" else "/accounts/listing"
+    path = BANKS[bank]["accounts_path"]
     try:
         payload = call(bank, path, {"sessionState": state}, timeout=300)
         res = import_accounts(bank, payload, row["holders"] or {})

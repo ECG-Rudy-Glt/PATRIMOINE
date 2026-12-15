@@ -50,9 +50,66 @@ class ImportTest(unittest.TestCase):
 
     def test_nature_inconnue_ou_devise_etrangere_comptees_ignorees(self):
         out, ignored = wb.to_imports("caisse_epargne", {"accounts": [
-            {"externalId": "1", "kind": "PEA", "balance": "1", "currency": "EUR"},
+            {"externalId": "1", "kind": "TRUC_INCONNU", "balance": "1", "currency": "EUR"},
             {"externalId": "2", "kind": "LIVRET_A", "balance": "1", "currency": "USD"}], "unsupported": []})
         self.assertEqual((out, ignored), ([], 2))
+
+
+# Réponses de bourso-auth (liste/objet AccountPayload) et lbp-auth (format du README des connecteurs)
+BOURSO = {"accounts": [
+    {"externalId": "b1", "name": "Compte courant", "type": "CHECKING", "balanceEur": "50", "positions": [], "snapshotComplete": True},
+    {"externalId": "b2", "name": "PEA", "type": "PEA", "balanceEur": "12500.40", "cashBalance": "100", "positions": [], "snapshotComplete": True},
+    {"externalId": "b3", "name": "Assurance-vie", "type": "ASSURANCE_VIE", "balanceEur": "8000", "positions": [], "snapshotComplete": True},
+    {"externalId": "b4", "name": "CTO", "type": "COMPTE_TITRES", "balanceEur": "900", "positions": [], "snapshotComplete": True},
+    {"externalId": "b5", "name": "PEL", "type": "PEL", "balanceEur": "15000", "positions": [], "snapshotComplete": True},
+], "skipped": []}
+LBP = {"accounts": [
+    {"externalId": "p1", "kind": "CURRENT_ACCOUNT", "name": "CCP", "balance": "10", "currency": "EUR", "transactions": []},
+    {"externalId": "p2", "kind": "CSL", "name": "Compte sur livret", "balance": "300", "currency": "EUR", "transactions": []},
+    {"externalId": "p3", "kind": "LEP", "name": "LEP", "balance": "7000", "currency": "EUR", "transactions": []},
+], "unsupported": []}
+FORTUNEO = [  # liste nue (fortuneo-auth, bourse-direct-auth)
+    {"externalId": "f1", "name": "PEA Fortuneo", "type": "PEA", "balanceEur": "4000", "cashBalance": "5", "positions": [], "snapshotComplete": True},
+    {"externalId": "f2", "name": "Compte", "type": "CHECKING", "balanceEur": "1", "cashBalance": "1", "positions": [], "snapshotComplete": True},
+]
+
+
+class NouvellesBanquesTest(unittest.TestCase):
+    def test_bourso_pea_cto_assurance_vie_pel(self):
+        out, ignored = wb.to_imports("boursobank", BOURSO)
+        self.assertEqual([(i["type"], i["savings_kind"], i["balance"]) for i in out],
+                         [("pea", None, Decimal("12500.40")), ("assurance_vie", None, Decimal("8000")),
+                          ("cto", None, Decimal("900")), ("livret", "pel", Decimal("15000"))])
+        self.assertEqual(ignored, 0)
+
+    def test_banque_postale_csl_et_lep(self):
+        out, _ = wb.to_imports("la_banque_postale", LBP)
+        self.assertEqual([(i["savings_kind"], i["balance"]) for i in out], [("autre", Decimal("300")), ("lep", Decimal("7000"))])
+
+    def test_liste_nue_fortuneo(self):
+        out, ignored = wb.to_imports("fortuneo", FORTUNEO)
+        self.assertEqual([(i["external_id"], i["type"]) for i in out], [("site:fortuneo:f1", "pea")])
+
+    def test_registre_coherent(self):
+        for key, b in wb.BANKS.items():
+            self.assertIn(b["flow"], ("keypad", "password"), key)
+            self.assertEqual({f["name"] for f in b["fields"]}, set(b["params"]), key)
+            self.assertTrue(b["url"].startswith("http://"), key)
+        self.assertEqual(len({b["institution"] for b in wb.BANKS.values()}), len(wb.BANKS))   # une institution par entrée
+
+    def test_corps_initiation(self):
+        self.assertEqual(wb.initiate_body("caisse_epargne", {"login": "12345"}), {"customerId": "12345"})
+        self.assertEqual(wb.initiate_body("bnp", {"login": "1234567"}), {"customerId": "1234567", "brand": "bnp"})
+        self.assertEqual(wb.initiate_body("hellobank", {"login": "1234567"})["brand"], "hellobank")
+        self.assertEqual(wb.initiate_body("banque_populaire", {"login": "x1", "region": "BRED"}), {"customerId": "x1", "region": "BRED"})
+        self.assertEqual(wb.initiate_body("fortuneo", {"login": "u", "password": " p "}), {"login": "u", "password": " p "})
+        self.assertEqual(wb.initiate_body("boursobank", {"login": "u", "password": "p"}), {"customerId": "u", "password": "p"})
+
+    def test_corps_initiation_refuse_les_saisies_invalides(self):
+        for bank, vals in [("caisse_epargne", {"login": "12a"}), ("caisse_epargne", {}), ("banque_populaire", {"login": "x", "region": "ZZ"}),
+                           ("fortuneo", {"login": "u"}), ("boursobank", {"login": "u" * 200, "password": "p"})]:
+            with self.assertRaises(wb.WebBankError, msg=f"{bank} {vals}"):
+                wb.initiate_body(bank, vals)
 
 
 class SessionTest(unittest.TestCase):

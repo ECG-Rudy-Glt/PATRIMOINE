@@ -51,7 +51,7 @@ services:
     depends_on: [ledger]
     volumes:
       - ./secrets:/secrets:ro
-  # Livrets, PEL, LEP, PER, assurance-vie lus sur le site de la banque (docker compose --profile sites up -d).
+  # Livrets, PEL, PER, assurance-vie, PEA lus sur le site de la banque (docker compose --profile sites up -d).
   # Images du projet Picsou (github.com/Cloeille/picsou-finance), non modifiées, épinglées par empreinte.
   # Aucun port publié : seul bank-api les appelle, avec la clé APP_SIDECAR_API_KEY.
   connecteur-ce:   # Caisse d'Epargne (navigateur Chromium sans écran)
@@ -60,13 +60,56 @@ services:
     shm_size: 256m
     mem_limit: 1g
     security_opt: ["no-new-privileges:true"]
-    profiles: [sites]
+    profiles: [sites, ce]
   connecteur-cm:   # Crédit Mutuel (creditmutuel.fr)
     image: ghcr.io/cloeille/picsou-finance/cic-auth:1.3.10@sha256:fb112c7a9413173d0080f8899e0ebdf67b038527a197b61ff17710acaa14d1b9
     env_file: .env   # APP_SIDECAR_API_KEY (scripts/setup.sh)
     mem_limit: 256m
     security_opt: ["no-new-privileges:true"]
-    profiles: [sites]
+    profiles: [sites, cm]
+  # Banques ajoutées : même profil « sites » ; pour n'en lancer que quelques-unes, listez-les à la place
+  # (ex. COMPOSE_PROFILES=bnp,bourso ou docker compose --profile bnp up -d).
+  connecteur-bp:   # Banque Populaire (Chromium sans écran)
+    image: ghcr.io/cloeille/picsou-finance/banque-populaire-auth:1.3.10@sha256:c07b00bdb28644a05c354390267025fd9948cc56fa06f3ae313586dc5eef131e
+    env_file: .env
+    shm_size: 256m
+    mem_limit: 1g
+    security_opt: ["no-new-privileges:true"]
+    profiles: [sites, banque-populaire]
+  connecteur-bnp:  # BNP Paribas et Hello bank! (navigateur Camoufox)
+    image: ghcr.io/cloeille/picsou-finance/bnp-auth:1.3.10@sha256:03a772270544b9cadca3ad115dd5c9092deb6e7c0680a24cf84189a5d90c87c2
+    env_file: .env
+    shm_size: 256m
+    mem_limit: 1g
+    security_opt: ["no-new-privileges:true"]
+    profiles: [sites, bnp]
+  connecteur-lbp:  # La Banque Postale (Chromium sans écran)
+    image: ghcr.io/cloeille/picsou-finance/lbp-auth:1.3.10@sha256:c74b3b1424f00991a634fcd31a47d3240cc8966479b04399a753ffb132bd4717
+    env_file: .env
+    shm_size: 256m
+    mem_limit: 1g
+    security_opt: ["no-new-privileges:true"]
+    profiles: [sites, lbp]
+  connecteur-bourso:  # BoursoBank
+    image: ghcr.io/cloeille/picsou-finance/bourso-auth:1.3.10@sha256:be5d6299e50e6afdeff40a7d2e66793f6ea7f92b6d1e771812c27a6778e17b2c
+    env_file: .env
+    mem_limit: 256m
+    security_opt: ["no-new-privileges:true"]
+    profiles: [sites, bourso]
+  connecteur-fortuneo:  # Fortuneo (Chromium sans écran)
+    image: ghcr.io/cloeille/picsou-finance/fortuneo-auth:1.3.10@sha256:629be6339cc25b2dadad0bd2901235e8f4af441ceb2b09f30066ced219e40f0b
+    env_file: .env
+    shm_size: 256m
+    mem_limit: 1g
+    security_opt: ["no-new-privileges:true"]
+    profiles: [sites, fortuneo]
+  connecteur-bourse-direct:  # Bourse Direct (Chromium sans écran)
+    image: ghcr.io/cloeille/picsou-finance/bourse-direct-auth:1.3.10@sha256:6a57204be39d72dfd1db5d5333765776b4e32297663a4419753d35de51d8368e
+    env_file: .env
+    shm_size: 256m
+    mem_limit: 1g
+    security_opt: ["no-new-privileges:true"]
+    profiles: [sites, bourse-direct]
   web:
     build: services/web
     depends_on: [ledger, budget-engine, reporting, advisor, allocation-engine, bank-api]

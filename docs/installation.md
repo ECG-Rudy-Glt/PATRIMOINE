@@ -44,20 +44,31 @@ Ensuite : [premiers pas](demarrage.md) (vos personnes et comptes, conseiller IA,
 
 Il n'y a **pas de compte utilisateur** : voir « Authentification » plus bas.
 
-## Livrets, PEL, LEP, PER et assurance-vie (option)
+## Livrets, PEL, PER, assurance-vie, PEA et comptes-titres (option)
 
-Enable Banking (DSP2) ne donne que les comptes courants. Pour la Caisse d'Epargne et le Crédit Mutuel, deux conteneurs du projet [Picsou](https://github.com/Cloeille/picsou-finance) lisent le reste sur le site de la banque :
+Enable Banking (DSP2) ne donne que les comptes courants. Pour les banques ci-dessous, des conteneurs du projet [Picsou](https://github.com/Cloeille/picsou-finance) (images publiées, non modifiées, version épinglée) lisent le reste sur le site de la banque :
 
 ```bash
 ./scripts/setup.sh                       # crée APP_SIDECAR_API_KEY et BANK_WEB_KEY si absentes
-docker compose --profile sites up -d
+docker compose --profile sites up -d     # tous les connecteurs ; ou un seul : --profile bnp
 ```
 
-Puis **Banques → Livrets et épargne** :
-- **Caisse d'Epargne** : identifiant, code sur le clavier de la banque, validation Sécur'Pass. Livrets, PEL, LEP (avec opérations), PER et assurance-vie (solde).
-- **Crédit Mutuel** : identifiant, mot de passe, validation dans l'appli. Livrets (solde).
+Profils : `ce` (Caisse d'Epargne), `banque-populaire`, `bnp` (BNP Paribas et Hello bank!), `lbp` (La Banque Postale), `cm` (Crédit Mutuel et CIC), `bourso` (BoursoBank), `fortuneo`, `bourse-direct`. Plusieurs sont des navigateurs sans écran (environ 1 Go de mémoire chacun) : ne lancez que les vôtres.
 
-Les PEA ne sont pas lus par ces connecteurs. Mot de passe et codes ne font que transiter ; seule la session du site est gardée, chiffrée par `BANK_WEB_KEY`. Un livret déjà saisi à la main est rattaché s'il est le seul de sa nature dans l'établissement `CE_INSTITUTION` / `CM_INSTITUTION`. Fonction récente : signalez tout écart dans une issue.
+Puis **Banques → Livrets, PEA et assurance-vie** : l'écran n'affiche que les banques dont le connecteur tourne, et demande ce que la banque réclame (identifiant, mot de passe, clavier virtuel, validation dans l'appli ou code reçu par SMS).
+
+| Banque | Connexion | Lu |
+|---|---|---|
+| Caisse d'Epargne | identifiant, clavier, Sécur'Pass | livrets, PEL, LEP (avec opérations), PER, assurance-vie |
+| Banque Populaire | région, identifiant, clavier, appli | livrets, PEL, PER, assurance-vie |
+| BNP Paribas, Hello bank! | numéro client, clavier, appli ou SMS | livrets, PEL, PEA, compte-titres, assurance-vie |
+| La Banque Postale | identifiant, clavier, appli | livrets, LEP, PEL |
+| Crédit Mutuel, CIC | identifiant, mot de passe, appli ou SMS | livrets (solde) |
+| BoursoBank | identifiant, mot de passe, appli | livrets, PEL, PEA, compte-titres, assurance-vie, PER |
+| Fortuneo | identifiant, mot de passe, code | PEA, compte-titres |
+| Bourse Direct | identifiant, mot de passe, code | PEA, compte-titres |
+
+Pour un PEA ou un compte-titres, seul le **solde** est lu (pas les lignes de titres) : saisissez ou importez les positions dans Placements. Mot de passe et codes ne font que transiter ; seule la session du site est gardée, chiffrée par `BANK_WEB_KEY`. Un compte déjà saisi à la main est rattaché s'il est le seul de sa nature dans l'établissement. Ces connecteurs sont maintenus par le projet Picsou ; certains n'ont été validés que partiellement par leur auteur (voir leur README) : signalez tout écart dans une issue.
 
 ## Authentification : à placer devant
 

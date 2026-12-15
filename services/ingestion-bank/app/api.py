@@ -215,34 +215,39 @@ def web_list():
         rows = {r["bank"]: r for r in c.execute(
             """SELECT bank, session_enc IS NOT NULL AS connected, holders, accounts, unsupported, connected_at,
                       last_sync_at, last_error FROM bank_web_sessions""").fetchall()}
-    return [{"bank": b, "label": v["label"], "institution": v["institution"],
+    return [{"bank": b, "label": v["label"], "institution": v["institution"], "flow": v["flow"], "what": v["what"],
+             "fields": v["fields"],
              **(rows.get(b) or {"connected": False, "holders": {}, "accounts": [], "unsupported": 0,
                                 "connected_at": None, "last_sync_at": None, "last_error": None}),
              "progress": wb.status(b)} for b, v in wb.BANKS.items() if b in rows or wb.installed(b)]
 
 
 class WebStartIn(BaseModel):
-    login: str                      # identifiant client (Caisse d'Epargne : chiffres seulement)
-    password: str | None = None     # Crédit Mutuel uniquement ; jamais gardé
+    values: dict[str, str]          # champs décrits par GET /bank/web (identifiant, mot de passe, région…) ; jamais gardés
     holders: list[int] = []
+
+
+def _mfa_step(r: dict) -> str:
+    return "sms" if r.get("mfaType") in ("SMS", "OTP") else "appli"
 
 
 @app.post("/bank/web/{bank}/initiate")
 def web_initiate(bank: str, body: WebStartIn):
     _check_bank(bank)
+    cfg = wb.BANKS[bank]
     holders = _holders(body.holders)
     try:
-        if bank == "caisse_epargne":
-            if not body.login.isdigit() or not 1 <= len(body.login) <= 20:
-                raise HTTPException(422, "Identifiant Caisse d'Epargne : des chiffres uniquement")
-            r = wb.call(bank, "/initiate", {"customerId": body.login}, timeout=90)
+        init = wb.initiate_body(bank, body.values)
+        if cfg["flow"] == "keypad":
+            r = wb.call(bank, "/initiate", init, timeout=90)
             wb.remember(r["processId"], bank, holders)
-            return {"process_id": r["processId"], "step": "clavier", "keypad": r["keypad"],
+            kp = r.get("keypad") or {}
+            return {"process_id": r["processId"], "step": "clavier",
+                    "keypad": {"images": kp.get("images"), "keys": kp.get("keys"), "columns": kp.get("columns") or 5},
                     "expires_in": r.get("expiresInSeconds")}
-        if not body.password:
-            raise HTTPException(422, "Mot de passe requis")
-        r = wb.call(bank, "/initiate", {"login": body.login, "password": body.password,
-                                        "sessionState": wb.previous_state(bank)}, timeout=90)
+        if cfg["previous_state"]:         # cookies de la session précédente : l'appareil reste reconnu
+            init["sessionState"] = wb.previous_state(bank)
+        r = wb.call(bank, "/initiate", init, timeout=90)
     except wb.WebBankError as e:
         raise _web_error(e)
     if not r.get("mfaRequired"):          # appareil reconnu : pas de validation, session directement
@@ -255,7 +260,7 @@ def web_initiate(bank: str, body: WebStartIn):
         wb.set_status(bank, "ok", wb.summary(res))
         return {"process_id": None, "step": "fini", "message": wb.summary(res)}
     wb.remember(r["processId"], bank, holders)
-    return {"process_id": r["processId"], "step": "sms" if r.get("mfaType") == "SMS" else "appli"}
+    return {"process_id": r["processId"], "step": _mfa_step(r)}
 
 
 class KeypadIn(BaseModel):
@@ -263,29 +268,34 @@ class KeypadIn(BaseModel):
     positions: list[int]
 
 
-@app.post("/bank/web/caisse_epargne/keypad")
-def web_keypad(body: KeypadIn):
-    if not 6 <= len(body.positions) <= 12 or any(not 0 <= p <= 9 for p in body.positions):
+@app.post("/bank/web/{bank}/keypad")
+def web_keypad(bank: str, body: KeypadIn):
+    _check_bank(bank)
+    if wb.BANKS[bank]["flow"] != "keypad":
+        raise HTTPException(422, "Cette banque n'utilise pas de clavier")
+    if not 6 <= len(body.positions) <= 12 or any(not 0 <= p <= 99 for p in body.positions):
         raise HTTPException(422, "Code incomplet")
     try:
-        wb.take(body.process_id, "caisse_epargne")
-        wb.call("caisse_epargne", "/keypad", {"processId": body.process_id, "positions": body.positions}, timeout=90)
+        wb.take(body.process_id, bank)
+        r = wb.call(bank, "/keypad", {"processId": body.process_id, "positions": body.positions}, timeout=90)
     except wb.WebBankError as e:
         raise _web_error(e)
-    wb.finish_in_background("caisse_epargne", body.process_id, None, SYNC_LOCK)
+    if isinstance(r, dict) and r.get("status") == "CODE_REQUIRED":    # BNP : code reçu par SMS après le clavier
+        return {"step": "sms"}
+    wb.finish_in_background(bank, body.process_id, None, SYNC_LOCK)
     return {"step": "validation"}
 
 
 class CompleteIn(BaseModel):
     process_id: str
-    code: str | None = None          # code SMS (Crédit Mutuel), sinon validation dans l'appli
+    code: str | None = None          # code SMS / reçu par la banque, sinon validation dans l'appli
 
 
 @app.post("/bank/web/{bank}/complete")
 def web_complete(bank: str, body: CompleteIn):
     _check_bank(bank)
-    if bank == "caisse_epargne":
-        raise HTTPException(422, "Caisse d'Epargne : la validation suit le clavier")
+    if body.code is not None and not (body.code.isdigit() and 4 <= len(body.code) <= 10):
+        raise HTTPException(422, "Code : 4 à 10 chiffres")
     try:
         wb.finish_in_background(bank, body.process_id, body.code, SYNC_LOCK)
     except wb.WebBankError as e:

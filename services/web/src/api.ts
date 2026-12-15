@@ -192,14 +192,15 @@ export type BankSession = {
   accounts: { uid: string; name: string | null; account_id: number | null; type: string | null; last_sync_at: string | null; holders: string | null }[];
 };
 
+export type WebField = { name: string; label: string; kind: "text" | "digits" | "password" | "select"; options?: { value: string; label: string }[] };
 export type WebBank = {
-  bank: "caisse_epargne" | "credit_mutuel"; label: string; institution: string; connected: boolean;
+  bank: string; label: string; institution: string; flow: "keypad" | "password"; what: string; fields: WebField[]; connected: boolean;
   holders: Record<string, string>; accounts: { external_id: string; name: string; kind: string }[]; unsupported: number;
   connected_at: string | null; last_sync_at: string | null; last_error: string | null;
   progress: { state: "validation" | "synchro" | "ok" | "erreur"; message: string } | null;
 };
 export type WebStart = { process_id: string | null; step: "clavier" | "sms" | "appli" | "fini";
-  keypad?: { images: string[]; columns: number }; expires_in?: number; message?: string };
+  keypad?: { images: string[] | null; keys: string[] | null; columns: number }; expires_in?: number; message?: string };
 
 // Cache d'affichage de useFetch : toute écriture le rend caduc (numéro de génération)
 export let generation = 0;
@@ -337,10 +338,10 @@ export const api = {
   bankSessions: () => get<BankSession[]>("/bank/sessions"),
   bankAuth: (bank: string, holders: number[], country = "FR") => send<{ url: string }>("POST", "/bank/auth", { bank, country, holders }),
   webBanks: () => get<WebBank[]>("/bank/web"),
-  webStart: (bank: string, login: string, password: string | null, holders: number[]) =>
-    send<WebStart>("POST", `/bank/web/${bank}/initiate`, { login, password, holders }),
-  webKeypad: (processId: string, positions: number[]) =>
-    send<{ step: string }>("POST", "/bank/web/caisse_epargne/keypad", { process_id: processId, positions }),
+  webStart: (bank: string, values: Record<string, string>, holders: number[]) =>
+    send<WebStart>("POST", `/bank/web/${bank}/initiate`, { values, holders }),
+  webKeypad: (bank: string, processId: string, positions: number[]) =>
+    send<{ step: string }>("POST", `/bank/web/${bank}/keypad`, { process_id: processId, positions }),
   webComplete: (bank: string, processId: string, code: string | null) =>
     send<{ step: string }>("POST", `/bank/web/${bank}/complete`, { process_id: processId, code }),
   webSync: (bank: string) => send<{ message: string }>("POST", `/bank/web/${bank}/sync`),
