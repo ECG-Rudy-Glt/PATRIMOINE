@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Brush, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { AccountEvolution, AccountPoint, api } from "../api";
 import { useFetch } from "../useFetch";
 import { ACCOUNT_TYPES, date, money, money0, PALETTE, pct, pretty, shortDate } from "../format";
-import { Card, ChartA11y, ErrorState, LoadingState, Segmented } from "./ui";
+import { Card, ChartA11y, ErrorState, LoadingState, Segmented, Stat } from "./ui";
 
 const PERIODS = [{ value: 30, label: "1 mois" }, { value: 90, label: "3 mois" }, { value: 365, label: "1 an" }, { value: 0, label: "Tout" }];
 const GROUPS = [{ value: "type", label: "Par type" }, { value: "compte", label: "Par compte" }] as const;
@@ -23,6 +23,7 @@ export default function Evolution({ person }: { person: number | null }) {
   const [days, setDays] = useState(365);
   const [group, setGroup] = useState<"type" | "compte">("type");
   const [only, setOnly] = useState<number | null>(null);      // un compte isolé dans le graphique
+  const [zoom, setZoom] = useState<[number, number] | null>(null);   // plage de la poignée de zoom (indices)
   const summary = useFetch(() => api.accountsEvolution(person, days), [person, days]);
   const points = useFetch(() => api.accountsHistory(person, days, STEP[days]), [person, days]);
 
@@ -38,25 +39,49 @@ export default function Evolution({ person }: { person: number | null }) {
   rows.forEach((r) => byType.set(placementOf(r), [...(byType.get(placementOf(r)) ?? []), r]));
   const total = rows.reduce((t, r) => ({ start: t.start + r.start, end: t.end + r.end }), { start: 0, end: 0 });
   const last = data.at(-1);
+  const focus = rows.find((r) => r.account_id === only);
 
   return (
     <div className="grid">
       <div className="toolbar jc-center" style={{ gap: 12, flexWrap: "wrap" }}>
-        <Segmented label="Période" value={days} onChange={(v) => setDays(Number(v))} options={PERIODS} />
-        <Segmented label="Regroupement" value={group} onChange={(v) => { setGroup(v); setOnly(null); }} options={[...GROUPS]} />
+        <Segmented label="Période" value={days} onChange={(v) => { setDays(Number(v)); setZoom(null); }} options={PERIODS} />
+        <Segmented label="Regroupement" value={group} onChange={(v) => { setGroup(v); setOnly(null); setZoom(null); }} options={[...GROUPS]} />
       </div>
 
-      <Card title={only ? pretty(rows.find((r) => r.account_id === only)?.name ?? "") : "Évolution des soldes"}
-        aside={only ? <button className="ghost" onClick={() => setOnly(null)}>Tout afficher</button> : `${signed(total.end - total.start)} sur la période`}>
+      <div className="toolbar jc-center" style={{ gap: 8, flexWrap: "wrap" }}>
+        <label className="sub" htmlFor="evo-compte">Se concentrer sur</label>
+        <select id="evo-compte" value={only ?? ""} onChange={(e) => { setOnly(e.target.value ? Number(e.target.value) : null); setZoom(null); }}>
+          <option value="">Tous les comptes</option>
+          {[...byType].map(([type, list]) => (
+            <optgroup key={type} label={type}>
+              {list.map((r) => <option key={r.account_id} value={r.account_id}>{pretty(r.name)}{r.institution ? ` · ${r.institution}` : ""}</option>)}
+            </optgroup>
+          ))}
+        </select>
+        {zoom && <button className="ghost" onClick={() => setZoom(null)}>Réinitialiser le zoom</button>}
+      </div>
+
+      {focus && (
+        <div className="grid three">
+          <Stat label="Solde actuel" value={money0(focus.end)} />
+          <Stat label={`Écart ${days ? "sur la période" : "depuis le début"}`} value={`${signed(focus.delta)}${focus.pct != null ? ` · ${pct(focus.pct, 1)}` : ""}`} />
+          <Stat label={focus.gain != null ? "Versements · gain" : "Départ"} value={focus.gain != null ? `${signed(focus.contributions ?? 0)} · ${signed(focus.gain)}` : money0(focus.start)} />
+        </div>
+      )}
+
+      <Card title={focus ? pretty(focus.name) : "Évolution des soldes"}
+        aside={focus ? <button className="ghost" onClick={() => setOnly(null)}>Tout afficher</button> : `${signed(total.end - total.start)} sur la période`}>
         <ChartA11y label="Évolution des soldes par compte ou par type de placement"
           summary={last ? keys.map((k) => `${k} : ${money0(Number(last[k] ?? 0))}`).join(", ") : undefined}>
-          <ResponsiveContainer width="100%" height={260}>
+          <ResponsiveContainer width="100%" height={only ? 320 : 260}>
             <LineChart data={data} margin={{ top: 12, left: 0, right: 8, bottom: 0 }}>
               <CartesianGrid stroke="var(--glass-border)" vertical={false} />
               <XAxis dataKey="day" {...axis} tickFormatter={(d) => shortDate(String(d))} minTickGap={40} />
-              <YAxis {...axis} width={56} tickFormatter={(v) => money0(Number(v))} />
+              <YAxis {...axis} width={56} domain={only ? ["auto", "auto"] : [0, "auto"]} tickFormatter={(v) => money0(Number(v))} />
               <Tooltip {...tip} formatter={(v, n) => [money0(Number(v)), String(n)]} labelFormatter={(d) => date(String(d))} />
               {keys.map((k, i) => <Line key={k} isAnimationActive={false} type="monotone" dataKey={k} stroke={PALETTE[i % PALETTE.length]} strokeWidth={2} dot={false} connectNulls={false} />)}
+              {data.length > 12 && <Brush dataKey="day" height={28} stroke="var(--series-1)" fill="transparent" travellerWidth={10}
+                tickFormatter={(d) => shortDate(String(d))} startIndex={zoom?.[0]} endIndex={zoom?.[1]} onChange={(r) => setZoom(r.startIndex === 0 && r.endIndex === data.length - 1 ? null : [r.startIndex ?? 0, r.endIndex ?? data.length - 1])} />}
             </LineChart>
           </ResponsiveContainer>
         </ChartA11y>
@@ -73,7 +98,7 @@ export default function Evolution({ person }: { person: number | null }) {
             <div key={type} className="mb-12">
               <div className="line"><b>{type}</b><span className="num">{money0(t.end)} <span className="sub" style={{ color: tone(t.end - t.start) }}>{signed(t.end - t.start)}{t.start ? ` · ${pct(((t.end - t.start) / t.start) * 100, 1)}` : ""}</span></span></div>
               {list.map((r) => (
-                <button key={r.account_id} className="line ghost" style={{ width: "100%", textAlign: "left" }} onClick={() => { setGroup("compte"); setOnly(r.account_id); }} title="Afficher la courbe de ce compte">
+                <button key={r.account_id} className="line ghost" style={{ width: "100%", textAlign: "left" }} onClick={() => { setOnly(r.account_id); setZoom(null); window.scrollTo({ top: 0, behavior: "smooth" }); }} title="Se concentrer sur ce compte">
                   <span>{pretty(r.name)}<span className="sub"> · {r.institution ?? "établissement non précisé"}</span>
                     {r.since && <span className="sub"> · suivi depuis le {date(r.since)}</span>}
                     {r.gain != null && <span className="sub"> · versé {signed(r.contributions ?? 0)}, gain {signed(r.gain)}</span>}
@@ -84,7 +109,7 @@ export default function Evolution({ person }: { person: number | null }) {
             </div>
           );
         })}
-        <div className="acct-meta">Pour un PEA, un compte-titres, une assurance-vie ou un PER, le gain est l'écart moins les versements nets quand les opérations du compte sont connues ; sinon seul l'écart brut est affiché. Cliquez un compte pour isoler sa courbe.</div>
+        <div className="acct-meta">Pour un PEA, un compte-titres, une assurance-vie ou un PER, le gain est l'écart moins les versements nets quand les opérations du compte sont connues ; sinon seul l'écart brut est affiché. Choisissez un compte (liste ou clic ci-dessous) pour vous concentrer dessus ; glissez les poignées sous le graphique pour zoomer.</div>
       </Card>
     </div>
   );
