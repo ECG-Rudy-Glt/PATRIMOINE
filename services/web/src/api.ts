@@ -231,6 +231,9 @@ async function get<T>(path: string): Promise<T> {
   return r.json();
 }
 
+export type AccountPoint = { day: string; account_id: number; name: string; institution: string | null; type: string; savings_kind: string | null; balance: number; estimated: boolean };
+export type AccountEvolution = { account_id: number; name: string; institution: string | null; type: string; savings_kind: string | null;
+  start: number; end: number; delta: number; pct: number | null; contributions: number | null; gain: number | null; since: string | null };
 const who = (person: number | null) => (person ? `&person=${person}` : "");
 
 export const api = {
@@ -250,6 +253,8 @@ export const api = {
   history: (person: number | null, days = 365) => get<Point[]>(`/networth/history?days=${days}${who(person)}`),
   cashflow: (person: number | null, months = 12) => get<Month[]>(`/budget/cashflow?months=${months}${who(person)}`),
   pay: () => get<Pay[]>("/budget/pay"),
+  accountsHistory: (person: number | null, days: number, step: number) => get<AccountPoint[]>(`/networth/accounts?days=${days}&step=${step}${who(person)}`),
+  accountsEvolution: (person: number | null, days: number) => get<AccountEvolution[]>(`/networth/accounts/summary?days=${days}${who(person)}`),
   breakdownAccounts: (person: number | null) => get<Slice[]>(`/networth/breakdown?${who(person)}`),
   flows: (person: number | null) => get<Flows>(`/budget/flows?${who(person)}`),
   transfers: (person: number | null) => get<Transfers>(`/budget/transfers?${who(person)}`),

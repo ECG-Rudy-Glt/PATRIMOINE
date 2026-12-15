@@ -6,13 +6,14 @@ import { usePerson } from "../person";
 import { ACCOUNT_TYPES, accountKind, cardsUnderAccounts, dateTime, initials, money, money0, pretty } from "../format";
 import SavingsHint from "../components/SavingsHint";
 import Donut from "../components/Donut";
+import Evolution from "../components/Evolution";
 import FlowMap from "../components/FlowMap";
 import TransferMap from "../components/TransferMap";
 import { BigNumber, Card, ErrorState, ListItem, LoadingState, Segmented } from "../components/ui";
 
 const STALE_MS = 48 * 3600 * 1000;
-type View = "comptes" | "flux" | "virements";
-const VIEWS = [{ value: "comptes" as View, label: "Comptes" }, { value: "flux" as View, label: "Flux" }, { value: "virements" as View, label: "Virements" }];
+type View = "comptes" | "evolution" | "flux" | "virements";
+const VIEWS = [{ value: "comptes" as View, label: "Comptes" }, { value: "evolution" as View, label: "Évolution" }, { value: "flux" as View, label: "Flux" }, { value: "virements" as View, label: "Virements" }];
 
 export default function Accounts() {
   const { person } = usePerson();
@@ -21,7 +22,7 @@ export default function Accounts() {
   const flows = useFetch(() => api.flows(person), [person]);
   // 3 vues : liste des comptes, flux (d'où vient l'argent, où il part), virements (qui envoie quoi à quel compte)
   const [view, setView] = useState<View>(() => {
-    try { const v = localStorage.getItem("accounts-view"); return v === "virements" || v === "flux" ? v : "comptes"; } catch { return "comptes"; }
+    try { const v = localStorage.getItem("accounts-view"); return v === "virements" || v === "flux" || v === "evolution" ? v : "comptes"; } catch { return "comptes"; }
   });
   const pick = (v: View) => { setView(v); try { localStorage.setItem("accounts-view", v); } catch { /* sans stockage */ } };
   const transfers = useFetch(() => (view === "virements" ? api.transfers(person) : Promise.resolve(null)), [person, view]);
@@ -90,7 +91,9 @@ export default function Accounts() {
         </div>
       )}
 
-      {view !== "comptes" && (
+      {view === "evolution" && <Evolution person={person} />}
+
+      {(view === "flux" || view === "virements") && (
         <Card title={view === "flux" ? "Cartographie des flux" : "Virements entre comptes"} aside={flowNote}>
           {view === "flux" && (flows.error ? <ErrorState error={flows.error} what="les flux" /> : flows.data ? <FlowMap flows={flows.data} /> : <LoadingState />)}
           {view === "virements" && (transfers.error ? <ErrorState error={transfers.error} what="les virements" /> : transfers.data ? <TransferMap data={transfers.data} /> : <LoadingState />)}

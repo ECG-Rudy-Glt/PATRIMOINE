@@ -647,10 +647,13 @@ def networth_accounts(days: int = 365, step: int = 7, person: int | None = None)
     premier solde connu, marqué estimé). Sert aux graphes par compte et par classe du rapport mensuel."""
     w, args = weights(person)
     with pool.connection() as c:
+        if days <= 0:      # « tout » : depuis la première valorisation connue
+            first = c.execute("SELECT min(day) AS d FROM valuations").fetchone()["d"]
+            days = max((date.today() - first).days + 1, 1) if first else 1
         return c.execute(
             f"""WITH w AS ({w}),
                  days AS (SELECT (current_date - o)::date AS day FROM generate_series(0, %s::int - 1, %s::int) o)
-               SELECT d.day, a.id AS account_id, a.name, a.institution, a.type,
+               SELECT d.day, a.id AS account_id, a.name, a.institution, a.type, a.savings_kind,
                       round(COALESCE(
                         (SELECT v.balance FROM valuations v WHERE v.account_id = a.id AND v.day <= d.day ORDER BY v.day DESC LIMIT 1),
                         (SELECT v.balance FROM valuations v WHERE v.account_id = a.id ORDER BY v.day LIMIT 1)) * w.w, 2) AS balance,
@@ -660,6 +663,52 @@ def networth_accounts(days: int = 365, step: int = 7, person: int | None = None)
             [*args, days, max(step, 1)],
         ).fetchall()
 
+
+PLACEMENTS = ("pea", "cto", "assurance_vie", "per")
+
+
+def evolution_split(start: float, end: float, flows: float | None, placement: bool) -> dict:
+    """Écart entre deux dates : pour un placement dont les opérations sont connues, versements nets et gain réel
+    (gain = écart - versements) ; sinon seulement l'écart brut (`gain` vaut alors None)."""
+    delta = round(end - start, 2)
+    known = placement and flows is not None
+    return {"delta": delta, "pct": round(delta / start * 100, 2) if start else None,
+            "contributions": round(flows, 2) if known else None, "gain": round(delta - flows, 2) if known else None}
+
+
+@app.get("/networth/accounts/summary")
+def networth_accounts_summary(days: int = 365, person: int | None = None):
+    """Évolution de chaque compte sur la période : solde de départ et actuel, écart, et pour les placements (PEA,
+    compte-titres, assurance-vie, PER) versements nets et gain quand des opérations sont connues. `days` <= 0 : tout."""
+    w, args = weights(person)
+    with pool.connection() as c:
+        if days <= 0:
+            first = c.execute("SELECT min(day) AS d FROM valuations").fetchone()["d"]
+            days = max((date.today() - first).days + 1, 1) if first else 1
+        rows = c.execute(
+            f"""WITH w AS ({w}), b AS (SELECT current_date - (%s::int - 1) AS start)
+               SELECT a.id AS account_id, a.name, a.institution, a.type, a.savings_kind, w.w,
+                      (SELECT v.balance FROM valuations v WHERE v.account_id = a.id AND v.day <= b.start ORDER BY v.day DESC LIMIT 1) AS at_start,
+                      (SELECT v.balance FROM valuations v WHERE v.account_id = a.id ORDER BY v.day LIMIT 1) AS first_balance,
+                      (SELECT v.day FROM valuations v WHERE v.account_id = a.id ORDER BY v.day LIMIT 1) AS first_day,
+                      (SELECT v.balance FROM valuations v WHERE v.account_id = a.id ORDER BY v.day DESC LIMIT 1) AS now_balance,
+                      (SELECT count(*) FROM transactions t WHERE t.account_id = a.id AND t.booked_on > b.start) AS n_tx,
+                      (SELECT sum(t.amount) FROM transactions t WHERE t.account_id = a.id AND t.booked_on > b.start) AS flows
+               FROM w JOIN accounts a ON a.id = w.account_id, b WHERE a.active AND a.card_mode IS NULL
+               ORDER BY a.type, a.id""", [*args, days]).fetchall()
+    out = []
+    for r in rows:
+        if r["now_balance"] is None:
+            continue
+        wt = float(r["w"])
+        estimated = r["at_start"] is None       # le compte n'existait pas encore : on part de sa première valeur
+        start = float(r["at_start"] if r["at_start"] is not None else r["first_balance"]) * wt
+        end = float(r["now_balance"]) * wt
+        flows = float(r["flows"]) * wt if r["n_tx"] else None
+        out.append({"account_id": r["account_id"], "name": r["name"], "institution": r["institution"], "type": r["type"],
+                    "savings_kind": r["savings_kind"], "start": round(start, 2), "end": round(end, 2),
+                    "since": r["first_day"] if estimated else None, **evolution_split(start, end, flows, r["type"] in PLACEMENTS)})
+    return out
 
 # --- Rapports mensuels (classeur Excel) ---
 
