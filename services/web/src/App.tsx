@@ -63,6 +63,11 @@ export default function App() {
     const t = setTimeout(() => PAGES.forEach((load) => load().catch(() => undefined)), 1500);
     return () => clearTimeout(t);
   }, []);
+  // Ouverture de l'app : les banques déjà connectées sur leur site sont relues en arrière-plan (au plus toutes les 6 h)
+  useEffect(() => {
+    const t = setTimeout(() => { api.webAutoSync().catch(() => undefined); }, 3000);
+    return () => clearTimeout(t);
+  }, []);
   const persons = useFetch(api.persons, [personsTick]);
   useEffect(() => {
     const reload = () => setPersonsTick((n) => n + 1);

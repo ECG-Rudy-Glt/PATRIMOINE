@@ -303,6 +303,42 @@ def web_complete(bank: str, body: CompleteIn):
     return {"step": "validation"}
 
 
+AUTO_MIN_AGE_H = 6          # une banque connectée n'est relue à l'ouverture de l'app que si sa dernière lecture a plus de 6 h
+AUTO_COOLDOWN = 900         # et au plus une fois toutes les 15 min, quel que soit le nombre d'appareils qui ouvrent l'app
+_auto = {"t": 0.0}
+
+
+def _auto_run(banks: list[str]):
+    for b in banks:
+        with SYNC_LOCK:
+            try:
+                wb.set_status(b, "synchro", "Mise à jour automatique…")
+                wb.set_status(b, "ok", wb.summary(wb.sync(b)))
+            except wb.WebBankError as e:       # session fermée par la banque : « À reconnecter » à l'écran Banques
+                wb.set_status(b, "erreur", str(e))
+            except Exception as e:             # jamais de détail (peut contenir des données bancaires)
+                log.warning("%s : mise à jour automatique en échec (%s)", b, type(e).__name__)
+                wb.set_status(b, "erreur", "Mise à jour automatique impossible.")
+
+
+@app.post("/bank/web/auto-sync")
+def web_auto_sync():
+    """Appelé à l'ouverture de l'app : relit en arrière-plan les banques déjà connectées dont la dernière lecture est
+    ancienne. Ne demande jamais de validation sur le téléphone : si la session est fermée, la banque passe en « À reconnecter »."""
+    now = time.time()
+    if now - _auto["t"] < AUTO_COOLDOWN:
+        return {"started": []}
+    _auto["t"] = now
+    with store.connect() as c:
+        rows = c.execute("""SELECT bank FROM bank_web_sessions WHERE session_enc IS NOT NULL
+                            AND (last_sync_at IS NULL OR last_sync_at < now() - make_interval(hours => %s))""",
+                         (AUTO_MIN_AGE_H,)).fetchall()
+    banks = [r["bank"] for r in rows if r["bank"] in wb.BANKS]
+    if banks:
+        threading.Thread(target=_auto_run, args=(banks,), daemon=True).start()
+    return {"started": banks}
+
+
 @app.post("/bank/web/{bank}/sync")
 def web_sync(bank: str):
     _check_bank(bank)

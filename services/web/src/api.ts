@@ -344,6 +344,7 @@ export const api = {
     send<{ step: string }>("POST", `/bank/web/${bank}/keypad`, { process_id: processId, positions }),
   webComplete: (bank: string, processId: string, code: string | null) =>
     send<{ step: string }>("POST", `/bank/web/${bank}/complete`, { process_id: processId, code }),
+  webAutoSync: () => send<{ started: string[] }>("POST", "/bank/web/auto-sync"),
   webSync: (bank: string) => send<{ message: string }>("POST", `/bank/web/${bank}/sync`),
   webForget: (bank: string) => send<{ ok: boolean }>("DELETE", `/bank/web/${bank}`),
   bankRenew: (sessionId: string) => send<{ url: string }>("POST", `/bank/sessions/${encodeURIComponent(sessionId)}/renew`),
