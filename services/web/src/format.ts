@@ -46,7 +46,7 @@ export const monthsLabel = (m: number) => (m >= 12 ? `${Math.floor(m / 12)} an${
 
 export const KINDS: Record<string, string> = {
   income: "Revenus", fixed: "Charges fixes", household: "Compte commun", variable: "Dépenses variables",
-  internal: "Virements entre nous", savings: "Épargne",
+  internal: "Virements entre nous", savings: "Épargne", neutral: "Relevés de carte (neutres)",
 };
 
 // Libellés en capitales de la banque ("COMPTE DE DéPOT" -> "Compte de dépôt") ; un nom déjà soigné (LEP, LDDS…) est conservé tel quel
@@ -72,4 +72,21 @@ export const PALETTE = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `var(--series-${i})`)
 export const ACCOUNT_TYPES: Record<string, string> = {
   courant: "Compte courant", livret: "Livret", pea: "PEA", assurance_vie: "Assurance-vie",
   per: "PER", cto: "Compte-titres", immobilier: "Immobilier", autre: "Autre",
+};
+
+type CardLike = { id: number; name: string; type: string; card_mode: string | null; card_of: number | null };
+/** Nature d'un compte ; une carte est décrite par son débit et par le compte qui la règle. */
+export const accountKind = (a: CardLike, all: CardLike[]) => {
+  if (!a.card_mode) return ACCOUNT_TYPES[a.type] ?? a.type;
+  const parent = all.find((x) => x.id === a.card_of);
+  const on = parent ? ` « ${pretty(parent.name)} »` : "";
+  return a.card_mode === "differe"
+    ? `Carte à débit différé${on && ` réglée par${on}`}`
+    : `Carte à débit immédiat${on && ` · achats comptés sur${on}`}`;
+};
+/** Chaque carte juste après le compte qu'elle débite. */
+export const cardsUnderAccounts = <T extends CardLike>(list: T[]): T[] => {
+  const ids = new Set(list.map((a) => a.id));
+  const attached = (a: T) => a.card_of !== null && ids.has(a.card_of);
+  return list.filter((a) => !attached(a)).flatMap((a) => [a, ...list.filter((c) => attached(c) && c.card_of === a.id)]);
 };

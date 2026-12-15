@@ -160,6 +160,7 @@ def sync_session(eb: httpx.Client, lg: httpx.Client, c, s: dict) -> int:
             }).raise_for_status().json()
             if c is not None:
                 store.apply_holders(c, acc["id"], s.get("holders") or {})
+                store.set_card_mode(c, acc["id"], d)      # avant les opérations : le ledger rattache la carte en les recevant
                 store.update_account_meta(c, s["session_id"], uid, d)
             txs = fetch_transactions(eb, uid)
             lg.post(f"/accounts/{ext}/transactions", json=[tx_to_ledger(t) for t in txs]).raise_for_status()

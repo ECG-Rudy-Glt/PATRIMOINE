@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useFetch } from "../useFetch";
 import { usePerson } from "../person";
-import { ACCOUNT_TYPES, dateTime, initials, money, money0, pretty } from "../format";
+import { ACCOUNT_TYPES, accountKind, cardsUnderAccounts, dateTime, initials, money, money0, pretty } from "../format";
 import Donut from "../components/Donut";
 import FlowMap from "../components/FlowMap";
 import TransferMap from "../components/TransferMap";
@@ -37,7 +37,7 @@ export default function Accounts() {
   br.data?.forEach((s) => byHolder.set(s.holders || "Sans titulaire", (byHolder.get(s.holders || "Sans titulaire") ?? 0) + s.value));
   const byInstitution = new Map<string, typeof data>();
   const inst = (a: { institution: string | null }) => (!a.institution || a.institution === "À préciser" ? "Établissement non précisé" : a.institution);
-  data.forEach((a) => byInstitution.set(inst(a), [...(byInstitution.get(inst(a)) ?? []), a]));
+  cardsUnderAccounts(data).forEach((a) => byInstitution.set(inst(a), [...(byInstitution.get(inst(a)) ?? []), a]));
 
   const flowNote = (() => {
     const d = view === "flux" ? flows.data : transfers.data;
@@ -54,7 +54,7 @@ export default function Accounts() {
   return (
     <>
       <h1 className="sr">Comptes et flux</h1>
-      <BigNumber value={total} label={`${data.length} compte(s) suivi(s) · ${person === -1 ? "foyer (compte commun)" : person ? "comptes personnels" : "tous les comptes"}`} size="md" />
+      <BigNumber value={total} label={`${data.filter((a) => !a.card_mode).length} compte(s) suivi(s) · ${person === -1 ? "foyer (compte commun)" : person ? "comptes personnels" : "tous les comptes"}`} size="md" />
       <div className="toolbar jc-center"><Link to="/foyer" className="btn primary">+ Ajouter un compte</Link></div>
       <div className="view-switch">
         <Segmented fill label="Vue des comptes" value={view} onChange={pick} options={VIEWS} />
@@ -71,7 +71,7 @@ export default function Accounts() {
                     const holders = a.holders.length ? a.holders.map((h) => (h.share < 1 ? `${h.name} ${Math.round(h.share * 100)} %` : h.name)).join(" / ") : "sans titulaire";
                     return (
                       <ListItem key={a.id} to={`/transactions?account_id=${a.id}`} icon={initials(pretty(a.name))} title={pretty(a.name)}
-                        meta={`${ACCOUNT_TYPES[a.type] ?? a.type} · ${holders}${stale ? ` · dernière synchro ${dateTime(a.last_sync_at)}` : ""}`} amount={money(a.balance)}
+                        meta={`${accountKind(a, all.data!)} · ${holders}${stale ? ` · dernière synchro ${dateTime(a.last_sync_at)}` : ""}`} amount={money(a.balance)}
                         sub={stale ? "Synchro en retard" : undefined} subTone={stale ? "warn" : undefined} />
                     );
                   })}

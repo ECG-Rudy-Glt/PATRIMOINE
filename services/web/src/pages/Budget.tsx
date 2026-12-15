@@ -20,7 +20,7 @@ const tip = { contentStyle: { background: "var(--glass-solid)", border: "1px sol
 const KIND_ORDER: Kind[] = ["income", "fixed", "household", "variable", "internal", "savings"];
 const KIND_COLOR: Record<Kind, string> = {
   income: "var(--series-3)", fixed: "var(--series-1)", household: "var(--series-7)", variable: "var(--series-2)",
-  internal: "var(--muted)", savings: "var(--series-6)",
+  internal: "var(--muted)", savings: "var(--series-6)", neutral: "var(--muted)",
 };
 const short = (c: string) => new Date(c).toLocaleDateString("fr-FR", { month: "short" });
 

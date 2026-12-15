@@ -6,6 +6,7 @@ export type Account = {
   id: number; name: string; institution: string | null; type: string; currency: string;
   balance: number | null; day: string | null; last_sync_at: string | null; source: string;
   holders: Holder[];
+  card_mode: "immediat" | "differe" | null; card_of: number | null;   // carte bancaire, et compte qu'elle débite
 };
 export type HaIntegration = { url: string | null; configured: boolean; last_push: string | null; ok: boolean };
 export type PushDevice = { id: number; device: string | null; created_at: string; last_ok_at: string | null; failures: number };
@@ -14,7 +15,7 @@ export type Holder = { person_id: number; name: string; share: number };
 export type Point = { day: string; total: number; courant: number; livret: number; placements: number; estimated: boolean; known: number };
 export type Month = { month: string; income: number; expense: number; net: number; savings?: number; transfers?: number };
 export type Pay = { person_id: number; name: string; n: number; last_date: string; last_amount: number; avg_amount: number; usual_day: number; next_date: string };
-export type Kind = "income" | "fixed" | "variable" | "household" | "internal" | "savings";
+export type Kind = "income" | "fixed" | "variable" | "household" | "internal" | "savings" | "neutral";
 export type Tx = {
   id: number; booked_on: string; label: string | null; merchant: string | null; amount: number;
   category: string | null; category_label: string | null; category_source: "rule" | "manual" | null; kind: Kind | null;

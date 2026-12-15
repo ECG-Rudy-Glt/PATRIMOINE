@@ -582,6 +582,7 @@ class HoldersIn(BaseModel):
 def set_holders(account_id: int, body: HoldersIn):
     with pool.connection() as c:
         _write_holders(c, account_id, body.holders)
+        c.execute("SELECT categorize(FALSE)")   # cartes et virements suivent les titulaires (compte personnel ou commun)
     return {"ok": True}
 
 
