@@ -1,6 +1,6 @@
 [package]
 name = "patrimoine-desktop"
-version = "0.2.1"
+version = "0.2.2"
 description = "Application de bureau Patrimoine (coque Tauri)"
 authors = ["Patrimoine contributors"]
 license = "Apache-2.0"

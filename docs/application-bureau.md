@@ -23,7 +23,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing        # macOS : shasum -a 256 -c S
 
 ```powershell
 # Windows (PowerShell) : la valeur doit être identique à celle du fichier SHA256SUMS.txt
-Get-FileHash .\Patrimoine_0.2.1_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Patrimoine_0.2.2_x64-setup.exe -Algorithm SHA256
 ```
 
 Si les sommes diffèrent, ne lancez pas le fichier et re-téléchargez-le.

@@ -3,6 +3,7 @@
 //! - Premier lancement : page locale (`src/index.html`) qui demande l'adresse du serveur.
 //! - L'adresse est mémorisée dans le dossier de configuration de l'utilisateur (`config.json`).
 //! - Menu « Serveur > Changer de serveur » : retour à la page locale.
+//! - La connexion SSO (même domaine de base que le serveur, ex. auth.<domaine>) reste dans la fenêtre.
 //! - Les liens vers un autre site s'ouvrent dans le navigateur par défaut.
 //! - Aucune adresse n'est codée en dur ; le contenu distant n'a accès à aucune API native.
 
@@ -106,6 +107,23 @@ fn same_origin(a: &Url, b: &Url) -> bool {
     a.scheme() == b.scheme() && a.host_str() == b.host_str() && a.port_or_known_default() == b.port_or_known_default()
 }
 
+/// Même domaine de base que le serveur (ex. `auth.exemple.org` pour `patrimoine.exemple.org`) : c'est là que
+/// se trouve en général le fournisseur d'identité (Authentik, Keycloak…) qui redirige vers le serveur après
+/// la connexion. La connexion doit se faire dans la fenêtre, sinon la session reste dans le navigateur.
+fn same_site(server: &Url, url: &Url) -> bool {
+    if url.scheme() != server.scheme() {
+        return false;
+    }
+    let (Some(a), Some(b)) = (server.host_str(), url.host_str()) else { return false };
+    let (a, b) = (a.to_ascii_lowercase(), b.to_ascii_lowercase());
+    if a.parse::<std::net::IpAddr>().is_ok() || b.parse::<std::net::IpAddr>().is_ok() || is_local_host(&a) {
+        return a == b;
+    }
+    let labels: Vec<&str> = a.split('.').collect();
+    let base = if labels.len() >= 3 { labels[1..].join(".") } else { a.clone() };
+    b == base || b.ends_with(&format!(".{base}"))
+}
+
 #[tauri::command]
 fn get_server(app: AppHandle) -> Option<String> {
     load_config(&app).server
@@ -197,7 +215,7 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
             }
             let server = load_config(&handle).server.and_then(|s| Url::parse(&s).ok());
             if let Some(s) = server {
-                if same_origin(&s, url) {
+                if same_origin(&s, url) || same_site(&s, url) {
                     return true;
                 }
             }
@@ -264,6 +282,18 @@ mod tests {
             assert!(normalize(u, "fr").is_ok(), "{u}");
         }
         assert!(normalize("http://172.32.0.5", "fr").is_err());
+    }
+    #[test]
+    fn meme_domaine_pour_la_connexion_sso() {
+        let srv = Url::parse("https://patrimoine.exemple.org/").unwrap();
+        for u in ["https://auth.exemple.org/flow", "https://patrimoine.exemple.org/x", "https://exemple.org/"] {
+            assert!(same_site(&srv, &Url::parse(u).unwrap()), "{u}");
+        }
+        for u in ["https://exemple.net/", "https://evil-exemple.org/", "http://auth.exemple.org/", "https://exemple.org.evil.com/"] {
+            assert!(!same_site(&srv, &Url::parse(u).unwrap()), "{u}");
+        }
+        let local = Url::parse("http://192.168.1.20:8080/").unwrap();
+        assert!(!same_site(&local, &Url::parse("http://192.168.1.21/").unwrap()));
     }
     #[test]
     fn schemas_et_identifiants_refuses() {
