@@ -101,9 +101,10 @@ def breakdown(person: int | None = None, cycle: date | None = None):
 
 def merchant_key(label: str) -> str:
     """'CB AMAZON PAYMENTS FACT 150926 874076******9' -> 'AMAZON PAYMENTS'"""
-    s = re.sub(r"^(CB|PRLV SEPA|PRLV|VIR SEPA|VIR INST|VIR|\*COM CB INT)\s+", "", label.strip(), flags=re.I)
-    s = re.split(r"\s+FACT\s|\s\d{6,}|\s\d{2}-\d{2}-", s)[0]
-    return s.strip()
+    s, card = re.subn(r"^(CARTE|AVOIR)\s+\d{2}/\d{2}(/\d{2,4})?\s+", "", label.strip(), flags=re.I)
+    s = re.sub(r"^(CB|PRLV SEPA|PRLV|VIR SEPA|VIR INST|VIR|\*COM CB INT)\s+", "", s, flags=re.I)
+    s = re.split(r"\s+FACT\s|\s+CB\*\d|\s\d{6,}|\s\d{2}-\d{2}-", s)[0]
+    return (re.sub(r"\s+\d{1,5}$", "", s) if card else s).strip()   # n° de magasin : « LIDL 3645 » -> « LIDL »
 
 
 class CategoryIn(BaseModel):

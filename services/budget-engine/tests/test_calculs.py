@@ -16,6 +16,7 @@ class MarchandTest(unittest.TestCase):
     def test_libelles_carte(self):
         self.assertEqual(be.merchant_key("CB AMAZON PAYMENTS FACT 150926 874076******9"), "AMAZON PAYMENTS")
         self.assertEqual(be.merchant_key("PRLV SEPA SPOTIFY 12345678"), "SPOTIFY")
+        self.assertEqual(be.merchant_key("CARTE 04/10/26 LIDL 3645 CB*1111"), "LIDL")
 
     def test_contrepartie(self):
         self.assertEqual(be.counterpart("VIR INST MARTIN ALEX N2"), "MARTIN ALEX N2")
